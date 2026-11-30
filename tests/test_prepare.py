@@ -1,7 +1,7 @@
 import csv
 import pytest
 
-from prepare import read_matches, write_features
+from optcg.features.prepare import read_matches, write_features
 
 
 def write_match(path, label="1"):

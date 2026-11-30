@@ -1,6 +1,6 @@
 import pytest
 
-from discover import completed_event_ids
+from optcg.features.discover import completed_event_ids
 
 
 FIRST = "111111111111111111111111"

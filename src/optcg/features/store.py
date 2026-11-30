@@ -13,8 +13,8 @@ import sys
 
 import pandas as pd
 
-from compute import compute_features
-from prepare import read_matches
+from optcg.features.compute import compute_features
+from optcg.features.prepare import read_matches
 
 
 KEYS = ["tournament_id", "phase", "round", "table"]
@@ -60,10 +60,10 @@ def connect():
     )
 
 
-def publish_frame(project, frame, name="match_features_smoke"):
+def publish_frame(project, frame, name="match_features_smoke", version=1):
     group = project.get_feature_store().get_or_create_feature_group(
         name=name,
-        version=1,
+        version=version,
         description="Draft features from checked events. Earlier date cutoff; historical publication times unverified.",
         primary_key=KEYS,
         event_time="feature_date",

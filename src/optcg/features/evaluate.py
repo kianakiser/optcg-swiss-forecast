@@ -13,7 +13,7 @@ from math import isfinite
 from pathlib import Path
 from statistics import mean, median, stdev
 
-from prepare import write_features
+from optcg.features.prepare import write_features
 
 
 KEYS = ("tournament_id", "phase", "round", "table")

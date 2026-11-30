@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from store import connect, verify_saved
+from optcg.features.store import connect, verify_saved
 
 
 def test_non_interactive_run_fails_clearly_without_a_key(monkeypatch):

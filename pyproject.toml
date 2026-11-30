@@ -7,6 +7,8 @@ dependencies = [
     "hopsworks[python]==5.2.2",
     "pandas>=2.3.3",
     "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "wandb>=0.31.2",
 ]
 
 [dependency-groups]
@@ -15,4 +17,11 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "src/optcg/features"]
+pythonpath = ["src"]
+
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

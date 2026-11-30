@@ -83,6 +83,12 @@ def build_rows(details, standings, pairings, *, confirmed_completed=False):
         if phases[phase] != "SWISS":
             skipped["top cut"] += 1
             continue
+        # Automatic-loss/byes may legitimately have no assigned table.
+        if (player_2 is None or player_2 == "") and match.get("table") is None:
+            if not isinstance(player_1, str) or not player_1.strip():
+                raise ValueError("Pairing has a missing or malformed first player")
+            skipped["bye"] += 1
+            continue
         if any(type(match.get(name)) is not int or match[name] < 1 for name in ("round", "table")):
             raise ValueError("Pairing round and table must be positive integers")
         if not isinstance(player_1, str) or not player_1.strip():

@@ -1,11 +1,12 @@
-"""Backfill or refresh checked tournaments, then calculate and optionally store features.
+"""Collect eligible completed tournaments, calculate features and optionally store them.
 
-Newly discovered events go into a review list. Add them to approved_events.json
-only after checking their completion and individual Standard format.
+Clear Standard-format cases enter by a recorded rule. Ambiguous cases stay pending.
+Previously saved events are reused unless --refresh is explicitly requested.
 """
 
 import argparse
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import date, datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -16,15 +17,19 @@ from uuid import uuid4
 
 import requests
 
-from discover import completed_event_ids
-from ingest_one import API, build_rows
-from prepare import read_matches, write_features
-from store import KEYS, connect, prepare_frame, publish_frame
+from optcg.features.discover import completed_candidates
+from optcg.features.admission import decide
+from optcg.features.ingest_one import API, EARLIEST_DATE, build_rows
+from optcg.features.prepare import read_matches, write_features
+from optcg.features.store import KEYS, connect, prepare_frame, publish_frame
 
 
 APPROVED = Path("config/approved_events.json")
 COMPLETED = "https://play.limitlesstcg.com/tournaments/completed?game=OP&show=100"
-GROUP = "match_features_draft"
+GROUP = "match_features"
+GROUP_VERSION = 1
+LEGACY_GROUP = "match_features_draft"
+POLICY_VERSION = 2
 next_request_at = 0.0
 
 
@@ -78,9 +83,9 @@ def fetch(url):
     return response
 
 
-def fetch_event(event_id):
-    answers, requests_log = {}, []
-    for endpoint in ("details", "standings", "pairings"):
+def fetch_event(event_id, details=None):
+    answers, requests_log = ({}, []) if details is None else ({"details": details}, [])
+    for endpoint in (("details", "standings", "pairings") if details is None else ("standings", "pairings")):
         url = f"{API}/{event_id}/{endpoint}"
         response = fetch(url)
         answers[endpoint] = response.json()
@@ -143,12 +148,76 @@ def restore_pending(dataset):
     return []
 
 
+
+def restore_state(dataset):
+    files, offset = [], 0
+    while True:
+        page = dataset.list("Resources", offset=offset, limit=1000)
+        if not isinstance(page, list) or any(not isinstance(path, str) for path in page):
+            raise ValueError("Invalid remote state listing")
+        files.extend(page)
+        if len(page) < 1000:
+            break
+        offset += len(page)
+    states = sorted(path for path in files if re.fullmatch(
+        r"/?Resources/optcg_ingestion_state_\d{8}T\d{6}_[0-9a-f]{8}\.json", path))
+    if not states:
+        return {"approved": [], "excluded": [], "pending": []}
+    with TemporaryDirectory() as directory:
+        local = dataset.download(states[-1], local_path=str(Path(directory) / "state.json"), overwrite=False)
+        value = json.loads(Path(local).read_text())
+    return validate_state(value)
+
+
+def validate_state(value):
+    if not isinstance(value, dict):
+        raise ValueError("Ingestion state must be a record")
+    for field in ("approved", "excluded", "pending"):
+        pending_events(value[field])
+    approved_ids = {item["id"] for item in value["approved"]}
+    if approved_ids & {item["id"] for item in value["excluded"]}:
+        raise ValueError("An event cannot be both approved and excluded")
+    return value
+
+
+def collect_candidates(mode, start, end):
+    if mode == "daily":
+        first = end.replace(day=1)
+        start = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
+    return completed_candidates(fetch, start, end)
+
+
+def assess_candidate(candidate):
+    event_id = candidate["id"]
+    if "players" in candidate and int(candidate["players"]) < 32:
+        return "excluded", {"id": event_id, "reason": "Fewer than 32 players"}, None
+    response = fetch(f"{API}/{event_id}/details")
+    details = response.json()
+    if details.get("id") != event_id:
+        raise ValueError("API returned a different candidate")
+    event_url = f"https://play.limitlesstcg.com/tournament/{event_id}/details"
+    page = fetch(event_url)
+    status, reason = decide(details, page.text)
+    record = {"id": event_id, "reason": reason, "checked_on": utc_now(),
+              "scope": reason, "event_url": event_url,
+              "completion_url": candidate["completion_url"],
+              "completion_sha256": candidate.get("completion_sha256"),
+              "page_sha256": hashlib.sha256(page.content).hexdigest()}
+    return status, record, details
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("backfill", "daily"), required=True)
     parser.add_argument("--publish", action="store_true", help="Restore history from and write verified output to Hopsworks")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--start-date", type=date.fromisoformat, default=EARLIEST_DATE)
+    parser.add_argument("--end-date", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--max-new-events", type=int, default=10,
+                        help="Bound newly assessed events per run; repeat to resume the backlog")
+    parser.add_argument("--refresh", action="store_true", help="Explicitly refetch saved events to check source corrections")
     args = parser.parse_args()
+    if args.start_date > args.end_date or args.max_new_events < 1:
+        parser.error("Use an ordered date range and a positive new-event limit")
     data = args.data_dir
     events = approved_events(APPROVED)
     ids = {event["id"] for event in events}
@@ -157,12 +226,32 @@ def main():
     history_path = data / "history.csv"
     project = connect() if args.publish else None
     history = read_matches([history_path]) if history_path.exists() else []
+    state_path = data / "ingestion_state.json"
+    state = validate_state(json.loads(state_path.read_text())) if state_path.exists() else {"approved": [], "excluded": [], "pending": []}
+    fetched_at = {}
+    if project is not None:
+        remote = restore_state(project.get_dataset_api())
+        for field in ("approved", "excluded", "pending"):
+            state[field] = list({item["id"]: item for item in remote[field] + state[field]}.values())
+    events = list({item["id"]: item for item in events + state["approved"]}.values())
+    ids = {event["id"] for event in events}
+    for cached in (data / "source_cache").glob("*.json"):
+        value = json.loads(cached.read_text())
+        if value["details"]["id"] != cached.stem:
+            raise ValueError("Cached source belongs to a different tournament")
+        if datetime.fromisoformat(value["fetched_at"]).utcoffset() is None:
+            raise ValueError("Source fetch time must include a timezone")
+        fetched_at[cached.stem] = value["fetched_at"]
 
     if project is not None:
         store = project.get_feature_store()
-        groups = [group for group in store.get_feature_groups() if group.name == GROUP and group.version == 1]
-        if groups:
-            saved = store.get_feature_group(name=GROUP, version=1).read()
+        groups = {(group.name, group.version) for group in store.get_feature_groups()
+                  if (group.name, group.version) in ((LEGACY_GROUP, 1), (GROUP, GROUP_VERSION))}
+        # Restore legacy first; the current group takes precedence on matching keys.
+        for name, version in sorted(groups, key=lambda item: item[0] == GROUP):
+            saved = store.get_feature_group(name=name, version=version).read()
+            if "source_fetched_at" in saved:
+                fetched_at.update(dict(zip(saved["tournament_id"], saved["source_fetched_at"])))
             if not saved.empty:
                 restored_path = data / f"restored_{run_id}.csv"
                 try:
@@ -176,8 +265,12 @@ def main():
     if {row["tournament_id"] for row in history} - ids:
         raise ValueError("Stored history includes an event removed from the approved list; review before proceeding")
 
+    processed = Counter(row["tournament_id"] for row in history)
     for event in events:
         event_id = event["id"]
+        if (event_id in processed and processed[event_id] == event.get("matches", processed[event_id])
+                and not args.refresh):
+            continue
         cached_path = data / "source_cache" / f"{event_id}.json"
         if args.mode == "backfill" and cached_path.exists():
             source = json.loads(cached_path.read_text())
@@ -189,32 +282,76 @@ def main():
             raise ValueError("Source fetch time must include a timezone")
         rows, skipped = build_rows(source["details"], source["standings"], source["pairings"], confirmed_completed=True)
         history = merge_event(history, event_id, rows)
+        fetched_at[event_id] = source["fetched_at"]
         save_json(source, cached_path)
         snapshot["events"][event_id] = {"eligibility": event, "source": source, "kept": len(rows), "skipped": dict(skipped)}
         print(f"{event_id}: {len(rows)} matches; excluded {dict(skipped)}", flush=True)
 
-    pending = []
-    if args.mode == "daily":
-        listing = fetch(COMPLETED)
-        discovered = completed_event_ids(listing.text)
-        pending = [{"id": event_id, "url": f"https://play.limitlesstcg.com/tournament/{event_id}/details",
-                    "reason": "Check participant count, individual Standard format and Swiss structure before admission"}
-                   for event_id in discovered if event_id not in ids]
-        snapshot["discovery"] = {"url": COMPLETED, "fetched_at": utc_now(), "ids": discovered,
-                                 "html_sha256": hashlib.sha256(listing.content).hexdigest()}
-        # shortcut: one discovery page; add historical pagination before widening coverage.
-        pending_path = data / "pending_events.json"
-        previous = pending_events(json.loads(pending_path.read_text())) if pending_path.exists() else []
-        if project is not None:
-            previous = restore_pending(project.get_dataset_api()) + previous
-        pending = list({item["id"]: item for item in previous + pending if item["id"] not in ids}.values())
-        save_json(pending, pending_path)
-        snapshot["pending_events"] = pending
-        print(f"{len(pending)} tournaments awaiting review", flush=True)
+    candidates, pages = collect_candidates(args.mode, args.start_date, args.end_date)
+    previous = state["pending"]
+    pending_path = data / "pending_events.json"
+    if pending_path.exists():
+        previous += pending_events(json.loads(pending_path.read_text()))
+    if project is not None and args.mode == "daily":
+        previous += restore_pending(project.get_dataset_api())
+    pending = {item["id"]: item for item in previous if item["id"] not in ids}
+    excluded = {item["id"]: item for item in state["excluded"] if item["id"] not in ids}
+    count = 0
+    for candidate in sorted(candidates, key=lambda item: (item.get("date", ""), item["id"])):
+        event_id = candidate["id"]
+        if event_id in ids or event_id in excluded:
+            continue
+        if (pending.get(event_id, {}).get("requires_review")
+                and pending[event_id].get("policy_version", 1) >= POLICY_VERSION and not args.refresh):
+            continue
+        if "players" in candidate and int(candidate["players"]) < 32:
+            excluded[event_id] = {"id": event_id, "reason": "Fewer than 32 players",
+                                  "completion_url": candidate["completion_url"]}
+            pending.pop(event_id, None)
+            continue
+        if count >= args.max_new_events:
+            pending[event_id] = {**candidate, "reason": "Waiting for next bounded ingestion run"}
+            continue
+        count += 1
+        status, record, details = assess_candidate(candidate)
+        record["policy_version"] = POLICY_VERSION
+        if status == "excluded":
+            excluded[event_id] = record
+            pending.pop(event_id, None)
+        elif status == "pending":
+            pending[event_id] = {**record, "requires_review": True}
+        else:
+            source = fetch_event(event_id, details=details)
+            try:
+                rows, skipped = build_rows(source["details"], source["standings"], source["pairings"], confirmed_completed=True)
+            except ValueError as error:
+                pending[event_id] = {**record, "requires_review": True, "reason": str(error)}
+                snapshot["events"][event_id] = {"eligibility": record, "source": source, "validation_error": str(error)}
+                continue
+            if not rows:
+                pending[event_id] = {**record, "requires_review": True, "reason": "No usable decided matches; review source"}
+                continue
+            history = merge_event(history, event_id, rows)
+            save_json(source, data / "source_cache" / f"{event_id}.json")
+            fetched_at[event_id] = source["fetched_at"]
+            events.append(record)
+            ids.add(event_id)
+            pending.pop(event_id, None)
+            snapshot["events"][event_id] = {"eligibility": record, "source": source, "kept": len(rows), "skipped": dict(skipped)}
+            print(f"Admitted {event_id}: {len(rows)} matches", flush=True)
+    pending = list(pending.values())
+    counts = Counter(row["tournament_id"] for row in history)
+    for event in events:
+        event["matches"] = counts[event["id"]]
+    state = {"approved": events, "excluded": list(excluded.values()), "pending": pending}
+    snapshot["discovery"] = {"pages": pages, "start": str(args.start_date), "end": str(args.end_date)}
+    snapshot["pending_events"] = pending
+    print(f"{len(pending)} tournaments awaiting review or the next ingestion batch", flush=True)
 
     frame = prepare_frame(history)
-    frame["source_fetched_at"] = frame["tournament_id"].map(
-        {event_id: item["source"]["fetched_at"] for event_id, item in snapshot["events"].items()})
+    frame["source_fetched_at"] = frame["tournament_id"].map(fetched_at)
+    if frame["source_fetched_at"].isna().any():
+        raise ValueError("History is missing source receipt times; recover its source snapshot first")
     snapshot["finished_at"] = utc_now()
     snapshot["rows"] = len(frame)
     snapshot_path = data / "snapshots" / f"optcg_source_snapshot_{run_id}.json"
@@ -227,7 +364,14 @@ def main():
             project.get_dataset_api().upload(str(checkpoint), "Resources", overwrite=False)
         remote = project.get_dataset_api().upload(str(snapshot_path), "Resources", overwrite=False)
         print(f"Source snapshot saved to {remote}", flush=True)
-        publish_frame(project, frame, GROUP)
+        # Approval is independent of publication success: rows are considered
+        # processed only when recovered from the verified feature table.
+        checkpoint = data / "snapshots" / f"optcg_ingestion_state_{run_id}.json"
+        save_json(state, checkpoint)
+        project.get_dataset_api().upload(str(checkpoint), "Resources", overwrite=False)
+        publish_frame(project, frame, GROUP, version=GROUP_VERSION)
+    save_json(state, state_path)
+    save_json(pending, pending_path)
     write_features(history, history_path)
     write_features(frame.to_dict("records"), data / "features" / "latest.csv")
     print(f"Saved {len(frame)} feature rows. Historical publication times remain unverified.", flush=True)

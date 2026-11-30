@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from evaluate import brier_both_orientations, evaluate, main, read_feature_rows
+from optcg.features.evaluate import brier_both_orientations, evaluate, main, read_feature_rows
 
 
 def feature_row(event="one", table=1, day="2025-09-01", label=1):

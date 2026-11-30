@@ -2,6 +2,17 @@ name: Daily features
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [daily, backfill]
+        default: daily
+        description: Normal discovery or historical backfill
+      batch_size:
+        type: choice
+        options: ['10', '20', '30']
+        default: '10'
+        description: New events to assess in this bounded run
   schedule:
     # Daily run at 21:17 UTC.
     - cron: "17 21 * * *"
@@ -15,7 +26,6 @@ concurrency:
 
 jobs:
   update:
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_DAILY_FEATURES == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -31,4 +41,6 @@ jobs:
       - name: Refresh checked events and store their features
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
-        run: uv run --locked --no-dev src/optcg/features/run.py --mode daily --publish
+          PIPELINE_MODE: ${{ inputs.mode || 'daily' }}
+          BATCH_SIZE: ${{ inputs.batch_size || '10' }}
+        run: uv run --locked --no-dev python -m optcg.features.run --mode "$PIPELINE_MODE" --max-new-events "$BATCH_SIZE" --publish

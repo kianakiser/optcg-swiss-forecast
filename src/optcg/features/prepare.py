@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from compute import compute_features
+from optcg.features.compute import compute_features
 
 
 def read_matches(paths):

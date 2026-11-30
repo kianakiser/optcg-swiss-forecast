@@ -1,5 +1,7 @@
 # optcg-swiss-forecast
 
+[![Daily features](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/features.yml/badge.svg)](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/features.yml)
+
 Predicting One Piece Card Game Leader matchup probabilities from tournament results.
 
 Semester project for I.BA_MLOPS, BSc Artificial Intelligence & Machine Learning,
@@ -27,6 +29,8 @@ later work. New card sets can change deck builds and matchup outcomes, which is 
 the eventual system will keep collecting data and retraining.
 
 ## Current status
+
+30 November local MS3 work: automatic admission, paginated backfill, durable approval state and recent pair-history features are implemented. See [MS3 feature changes](docs/MS3_FEATURE_CHANGES.md) for commands, policy, checks and version-2 migration. The dated MS2 evidence below describes the submitted version; it is not evidence that the new code has run in the cloud.
 
 5 November 2026: the MS2 pipeline implements checked-event backfill, daily
 refresh and candidate discovery, earlier-history features, source snapshots and
@@ -67,9 +71,9 @@ Install the locked dependencies with `uv sync --locked`. Supported Python is
 AMD64 Python 3.12, using the same commands planned for CI.
 
 ```sh
-uv run --locked src/optcg/features/run.py --mode backfill
-uv run --locked src/optcg/features/run.py --mode daily
-uv run --locked src/optcg/features/run.py --mode daily --publish
+uv run --locked python -m optcg.features.run --mode backfill
+uv run --locked python -m optcg.features.run --mode daily
+uv run --locked python -m optcg.features.run --mode daily --publish
 ```
 
 `backfill` processes the events in `config/approved_events.json`, reusing cached

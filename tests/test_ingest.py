@@ -79,6 +79,12 @@ def test_byes_and_undecided_results_are_excluded():
     assert skipped == {"bye": 2, "draw or no result": 3}
 
 
+def test_bye_without_a_table_does_not_discard_the_real_matches():
+    rows, skipped = build([pairing(table=None, player2=None, winner=-1), pairing()])
+    assert len(rows) == 1 and rows[0]["table"] == 1
+    assert skipped == {"bye": 1}
+
+
 def test_missing_leader_is_excluded_and_conflicting_leader_records_fail():
     known = standings()
     known[1]["deck"] = None

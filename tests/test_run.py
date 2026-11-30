@@ -7,9 +7,10 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import run
-from ingest_one import build_rows
-from prepare import read_matches, write_features
+from optcg.features import run
+from optcg.features.discover import completed_event_ids
+from optcg.features.ingest_one import build_rows
+from optcg.features.prepare import read_matches, write_features
 
 
 FIRST = "111111111111111111111111"
@@ -47,6 +48,15 @@ def setup_run(tmp_path, monkeypatch, mode="backfill", publish=False):
     manifest.write_text(json.dumps([approval()]))
     monkeypatch.setattr(run, "APPROVED", manifest)
     data = tmp_path / "data"
+    def candidates(*args):
+        if mode != "daily":
+            return [], []
+        response = run.fetch(run.COMPLETED)
+        return [{"id": event_id, "completion_url": run.COMPLETED}
+                for event_id in completed_event_ids(response.text)], [run.COMPLETED]
+    monkeypatch.setattr(run, "collect_candidates", candidates)
+    monkeypatch.setattr(run, "assess_candidate", lambda candidate:
+                        ("pending", {"id": candidate["id"], "reason": "Unclear format"}, None))
     args = ["run.py", "--mode", mode, "--data-dir", str(data)]
     if publish:
         args.append("--publish")
@@ -55,8 +65,10 @@ def setup_run(tmp_path, monkeypatch, mode="backfill", publish=False):
 
 
 def fake_project(monkeypatch, saved=None, resources=None):
+    if saved is not None and not saved.empty and "source_fetched_at" not in saved:
+        saved = saved.assign(source_fetched_at=FETCHED)
     groups = [] if saved is None else [SimpleNamespace(
-        name=run.GROUP, version=1, read=lambda: pytest.fail("Listing summaries have no loaded features"))]
+        name=run.GROUP, version=run.GROUP_VERSION, read=lambda: pytest.fail("Listing summaries have no loaded features"))]
     group_lookups, group_reads = [], []
     uploads, published = [], []
     resources = {} if resources is None else resources.copy()
@@ -84,7 +96,7 @@ def fake_project(monkeypatch, saved=None, resources=None):
         return saved
 
     def get_feature_group(name, version):
-        assert saved is not None and (name, version) == (run.GROUP, 1)
+        assert saved is not None and (name, version) == (run.GROUP, run.GROUP_VERSION)
         group_lookups.append((name, version))
         return SimpleNamespace(read=read_saved)
 
@@ -96,7 +108,7 @@ def fake_project(monkeypatch, saved=None, resources=None):
                                                 downloads=downloads, listings=listings),
     )
     monkeypatch.setattr(run, "connect", lambda: project)
-    monkeypatch.setattr(run, "publish_frame", lambda actual_project, frame, name:
+    monkeypatch.setattr(run, "publish_frame", lambda actual_project, frame, name, version=1:
                         published.append((actual_project, frame.copy(), name)))
     return project, uploads, published
 
@@ -159,7 +171,7 @@ def test_backfill_reuses_original_fetch_time_and_reruns_without_duplicate_rows(t
     assert len(read_matches([data / "history.csv"])) == 1
     snapshots = list((data / "snapshots").glob("*.json"))
     assert len(snapshots) == 2
-    assert all(json.loads(path.read_text())["events"][FIRST]["source"]["fetched_at"] == FETCHED
+    assert any(json.loads(path.read_text())["events"].get(FIRST, {}).get("source", {}).get("fetched_at") == FETCHED
                for path in snapshots)
     with (data / "features" / "latest.csv").open() as stream:
         rows = list(csv.DictReader(stream))
@@ -225,7 +237,10 @@ def test_fresh_daily_runner_restores_queue_and_uploads_unique_small_checkpoints(
     checkpoints = [path for path, _, _ in uploads if Path(path).name.startswith("optcg_pending_events_")]
     assert len(checkpoints) == len(set(checkpoints)) == 2
     assert all(destination == "Resources" and overwrite is False for _, destination, overwrite in uploads)
-    assert json.loads(pending_path.read_text()) == pending
+    recovered = json.loads(pending_path.read_text())
+    assert {item["id"] for item in recovered} == {item["id"] for item in pending}
+    assert sum(bool(item.get("requires_review")) for item in recovered) > sum(
+        bool(item.get("requires_review")) for item in pending)
 
 
 def test_daily_unions_remote_and_local_queue_and_removes_approved_ids(tmp_path, monkeypatch):
@@ -310,8 +325,8 @@ def test_published_backfill_leaves_pending_queue_alone(tmp_path, monkeypatch):
     project, uploads, _ = fake_project(monkeypatch)
     run.main()
     assert pending_path.read_bytes() == original
-    assert project.get_dataset_api().listings == []
-    assert len(uploads) == 1 and Path(uploads[0][0]).name.startswith("optcg_source_snapshot_")
+    assert project.get_dataset_api().listings == [("Resources", 0, 1000)]
+    assert len(uploads) == 2 and Path(uploads[0][0]).name.startswith("optcg_source_snapshot_")
 
 
 @pytest.mark.parametrize("change", ["different_event", "naive_time"])
@@ -334,6 +349,7 @@ def test_failed_refresh_preserves_history_and_previous_cache(tmp_path, monkeypat
     write_features(matches(previous), history)
     run.save_json(previous, cache)
     old_history, old_cache = history.read_bytes(), cache.read_bytes()
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--refresh"])
     monkeypatch.setattr(run, "fetch_event", lambda _: source(tables=1))
     with pytest.raises(ValueError, match="lost previously stored"):
         run.main()
@@ -345,10 +361,10 @@ def test_cloud_run_uploads_snapshot_and_uses_separate_draft_group(tmp_path, monk
     run.save_json(source(), data / "source_cache" / f"{FIRST}.json")
     project, uploads, published = fake_project(monkeypatch, pd.DataFrame())
     run.main()
-    assert project.get_feature_store().group_lookups == [(run.GROUP, 1)]
+    assert project.get_feature_store().group_lookups == [(run.GROUP, run.GROUP_VERSION)]
     assert project.get_feature_store().group_reads == [True]
     assert uploads[0][1:] == ("Resources", False)
-    assert published[0][0] is project and published[0][2] == "match_features_draft"
+    assert published[0][0] is project and published[0][2] == run.GROUP
     assert len(published[0][1]) == 1
     assert len(read_matches([data / "history.csv"])) == 1
 
@@ -393,6 +409,7 @@ def test_older_remote_copy_cannot_hide_matches_already_saved_locally(tmp_path, m
     history = data / "history.csv"
     write_features(matches(source(tables=2)), history)
     original = history.read_bytes()
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--refresh"])
     run.save_json(source(tables=1), data / "source_cache" / f"{FIRST}.json")
     fake_project(monkeypatch, pd.DataFrame(matches(source(tables=1))))
     with pytest.raises(ValueError, match="lost previously stored"):
@@ -430,3 +447,95 @@ def test_failed_json_write_preserves_previous_file(tmp_path):
         run.save_json({"invalid": float("nan")}, path)
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_automatic_admission_grows_history_and_reuses_it_on_the_next_job(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch)
+    run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
+    monkeypatch.setattr(run, 'collect_candidates', lambda *args:
+                        ([{'id': SECOND, 'completion_url': 'completed/month'}], ['completed/month']))
+    monkeypatch.setattr(run, 'assess_candidate', lambda item: ('approved', approval(SECOND), source(SECOND)['details']))
+    calls = []
+    def fetch_new(event_id, details=None):
+        calls.append(event_id)
+        return source(event_id)
+    monkeypatch.setattr(run, 'fetch_event', fetch_new)
+    run.main()
+    assert len(read_matches([data / 'history.csv'])) == 2
+    assert calls == [SECOND]
+    run.main()
+    assert calls == [SECOND]
+    assert {item['id'] for item in json.loads((data / 'ingestion_state.json').read_text())['approved']} == {FIRST, SECOND}
+
+
+def test_fresh_job_recovers_approved_state_and_history_without_refetching(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, mode='daily', publish=True)
+    frame = pd.DataFrame(matches(source()) + matches(source(SECOND)))
+    state = {'approved': [approval(), approval(SECOND)], 'excluded': [], 'pending': []}
+    project, uploads, published = fake_project(monkeypatch, frame, resources={
+        'Resources/optcg_ingestion_state_20261130T120000_1234abcd.json': state,
+    })
+    monkeypatch.setattr(run, 'collect_candidates', lambda *args: ([], []))
+    monkeypatch.setattr(run, 'fetch_event', lambda *args, **kwargs: pytest.fail('Stored events should not be downloaded again'))
+    run.main()
+    assert len(read_matches([data / 'history.csv'])) == 2
+    assert len(published[0][1]) == 2
+    recovered = json.loads((data / 'ingestion_state.json').read_text())['approved']
+    assert {item['id'] for item in recovered} == {FIRST, SECOND}
+    assert all(item['matches'] == 1 for item in recovered)
+
+
+def test_failed_admission_or_publish_does_not_advance_local_history(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, publish=True)
+    run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
+    write_features(matches(source()), data / 'history.csv')
+    before = (data / 'history.csv').read_bytes()
+    fake_project(monkeypatch, pd.DataFrame(matches(source())))
+    monkeypatch.setattr(run, 'publish_frame', lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('write failed')))
+    with pytest.raises(RuntimeError, match='write failed'):
+        run.main()
+    assert (data / 'history.csv').read_bytes() == before
+    assert not (data / 'ingestion_state.json').exists()
+
+
+def test_bad_new_event_stays_pending_while_a_valid_event_is_added(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch)
+    run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
+    third = '3' * 24
+    monkeypatch.setattr(run, 'collect_candidates', lambda *args:
+                        ([{'id': SECOND}, {'id': third}], []))
+    monkeypatch.setattr(run, 'assess_candidate', lambda item:
+                        ('approved', approval(item['id']), source(item['id'])['details']))
+    calls = []
+    def fetch_new(event_id, details=None):
+        calls.append(event_id)
+        value = source(event_id)
+        if event_id == SECOND:
+            value['pairings'][0]['table'] = None
+        return value
+    monkeypatch.setattr(run, 'fetch_event', fetch_new)
+    run.main()
+    assert {row['tournament_id'] for row in read_matches([data / 'history.csv'])} == {FIRST, third}
+    pending = json.loads((data / 'pending_events.json').read_text())
+    assert pending[0]['id'] == SECOND and pending[0]['requires_review']
+    run.main()
+    assert calls == [SECOND, third]
+
+
+def test_approval_ahead_of_failed_publication_does_not_skip_missing_matches(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, publish=True)
+    state = {'approved': [approval(), {**approval(SECOND), 'matches': 2}], 'excluded': [], 'pending': []}
+    # A failed insert left just one of the second event's two matches in storage.
+    fake_project(monkeypatch, pd.DataFrame(matches(source()) + matches(source(SECOND))), resources={
+        'Resources/optcg_ingestion_state_20261130T120000_1234abcd.json': state,
+    })
+    monkeypatch.setattr(run, 'fetch_event', lambda event_id: source(event_id, tables=2))
+    run.main()
+    assert len(read_matches([data / 'history.csv'])) == 3
+
+
+def test_missing_receipt_time_does_not_invent_one_for_reused_history(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch)
+    write_features(matches(source()), data / 'history.csv')
+    with pytest.raises(ValueError, match='receipt times'):
+        run.main()

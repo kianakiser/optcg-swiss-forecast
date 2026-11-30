@@ -58,3 +58,27 @@ def test_unseen_leader_has_a_neutral_rate_and_no_support():
     assert rows[-1]["leader_1_win_rate"] == 0.5
     assert rows[-1]["leader_1_matches"] == 0
     assert rows[-1]["leader_1_recent_matches"] == 0
+
+
+def test_recent_pair_history_expires_without_losing_cumulative_history():
+    history = [match("2026-01-01", label=0) for _ in range(8)]
+    history += [match("2026-01-02") for _ in range(5)]
+    query = match("2026-01-30")
+    result = list(compute_features(history + [query]))[-1]
+    assert result["matchup_matches"] == 13
+    assert result["matchup_recent_matches"] == 5
+    assert result["matchup_recent_win_rate"] == 1
+    assert result["matchup_win_rate"] < 0.5
+    assert list(compute_features(history + [{**query, "label": 0}]))[-1]["matchup_recent_win_rate"] == 1
+    future = list(compute_features(history + [query, match("2026-01-31")]))
+    assert future[-2] == result
+
+
+def test_recent_pair_is_symmetric_and_same_day_results_do_not_leak():
+    history = [match("2026-01-01") for _ in range(5)]
+    rows = list(compute_features(history + [match("2026-01-02"), match("2026-01-02", "B", "A")]))
+    assert rows[-1]["matchup_recent_matches"] == rows[-2]["matchup_recent_matches"] == 5
+    assert isclose(rows[-1]["matchup_recent_win_rate"] + rows[-2]["matchup_recent_win_rate"], 1)
+    mirror = list(compute_features([match("2026-01-01", "A", "A"), match("2026-01-02", "A", "A")]))[-1]
+    assert mirror["matchup_recent_matches"] == 1
+    assert mirror["matchup_recent_win_rate"] == 0.5

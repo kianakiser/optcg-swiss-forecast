@@ -12,11 +12,12 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src/ src/
 COPY config/ config/
+RUN uv sync --locked --no-dev --no-editable
 
 RUN useradd --create-home --uid 10001 app \
     && mkdir data \
     && chown app:app data
 USER app
 
-ENTRYPOINT ["python", "src/optcg/features/run.py"]
+ENTRYPOINT ["python", "-m", "optcg.features.run"]
 CMD ["--help"]
