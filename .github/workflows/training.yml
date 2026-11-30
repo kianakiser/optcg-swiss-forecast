@@ -2,6 +2,18 @@ name: Matchup training
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [prepare, train]
+        default: prepare
+      initial_registration:
+        type: boolean
+        default: false
+        description: Allow the first registry version
+  schedule:
+    # Weekly benchmark retraining, Thursday at 06:43 UTC.
+    - cron: "43 6 * * 4"
 
 permissions:
   contents: read
@@ -25,6 +37,19 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --no-dev
       - name: Verify the named feature view
+        if: inputs.mode == 'prepare'
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
         run: uv run --locked --no-dev python -m optcg.training.run --prepare-only
+      - name: Train, compare and register model versions
+        if: github.event_name == 'schedule' || inputs.mode == 'train'
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          INITIAL_REGISTRATION: ${{ inputs.initial_registration }}
+        run: |
+          args=(--track)
+          if [[ "$INITIAL_REGISTRATION" == "true" ]]; then
+            args+=(--initial-registration)
+          fi
+          uv run --locked --no-dev python -m optcg.training.run "${args[@]}"

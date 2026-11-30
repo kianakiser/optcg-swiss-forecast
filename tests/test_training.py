@@ -70,3 +70,17 @@ def test_training_reads_defined_view_with_labels_and_exclusive_cutoff():
     actual, metadata = read_feature_view(SimpleNamespace(get_feature_store=lambda: store), '2026-07-01')
     assert len(actual) == 60 and metadata['training_dataset_version'] == 3
     assert calls[0]['end_time'] == '2026-07-01' and calls[0]['training_helper_columns']
+
+
+def test_replacement_requires_practical_gain_and_keeps_incumbent_on_tie():
+    from optcg.training.evaluate import select_model
+
+    scores = {name: {"brier": score} for name, score in
+              {"constant": .25, "leader": .249, "pair": .248, "boosted": .247}.items()}
+    assert select_model(scores, .0025) == ("pair", "initial_baseline")
+    scores["boosted"]["brier"] = .244
+    assert select_model(scores, .0025) == ("boosted", "initial_candidate")
+    scores["incumbent"] = {"brier": .244}
+    assert select_model(scores, .0025) == ("incumbent", "retain_incumbent")
+    scores["incumbent"]["brier"] = .248
+    assert select_model(scores, .0025) == ("boosted", "replace_incumbent")
