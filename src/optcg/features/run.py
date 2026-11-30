@@ -288,14 +288,14 @@ def main() -> None:
         print(f"{event_id}: {len(rows)} matches; excluded {dict(skipped)}", flush=True)
 
     candidates, pages = collect_candidates(args.mode, args.start_date, args.end_date)
-    previous = state["pending"]
     pending_path = data / "pending_events.json"
+    previous = restore_pending(project.get_dataset_api()) if project is not None and args.mode == "daily" else []
     if pending_path.exists():
         previous += pending_events(json.loads(pending_path.read_text()))
-    if project is not None and args.mode == "daily":
-        previous += restore_pending(project.get_dataset_api())
-    pending = {item["id"]: item for item in previous if item["id"] not in ids}
     excluded = {item["id"]: item for item in state["excluded"] if item["id"] not in ids}
+    # A compatibility queue must never erase a newer review or resurrect an exclusion.
+    pending = {item["id"]: item for item in previous + state["pending"]
+               if item["id"] not in ids and item["id"] not in excluded}
     count = 0
     for candidate in sorted(candidates, key=lambda item: (item.get("date", ""), item["id"])):
         event_id = candidate["id"]
@@ -346,7 +346,9 @@ def main() -> None:
     state = {"approved": events, "excluded": list(excluded.values()), "pending": pending}
     snapshot["discovery"] = {"pages": pages, "start": str(args.start_date), "end": str(args.end_date)}
     snapshot["pending_events"] = pending
-    print(f"{len(pending)} tournaments awaiting review or the next ingestion batch", flush=True)
+    review_count = sum(bool(item.get("requires_review")) for item in pending)
+    print(f"{len(pending)} tournaments awaiting review or the next ingestion batch "
+          f"({review_count} require review)", flush=True)
 
     frame = prepare_frame(history)
     frame["source_fetched_at"] = frame["tournament_id"].map(fetched_at)

@@ -539,3 +539,21 @@ def test_missing_receipt_time_does_not_invent_one_for_reused_history(tmp_path, m
     write_features(matches(source()), data / 'history.csv')
     with pytest.raises(ValueError, match='receipt times'):
         run.main()
+
+
+def test_legacy_queue_cannot_undo_current_admission_decisions(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, mode="daily", publish=True)
+    excluded = "3" * 24
+    undecided = "4" * 24
+    review = {"id": SECOND, "requires_review": True, "policy_version": run.POLICY_VERSION}
+    fake_project(monkeypatch, pd.DataFrame(matches(source())), resources={
+        "Resources/optcg_ingestion_state_20261130T120000_1234abcd.json":
+            {"approved": [approval()], "excluded": [{"id": excluded}], "pending": [review]},
+        "Resources/optcg_pending_events_20261103T180000_1234abcd.json":
+            [{"id": SECOND}, {"id": excluded}, {"id": undecided}],
+    })
+    monkeypatch.setattr(run, "collect_candidates", lambda *args: ([{"id": SECOND}], []))
+    monkeypatch.setattr(run, "assess_candidate", lambda *args: pytest.fail("Existing review should be retained"))
+    run.main()
+    pending = json.loads((data / "pending_events.json").read_text())
+    assert {item["id"]: item for item in pending} == {SECOND: review, undecided: {"id": undecided}}
