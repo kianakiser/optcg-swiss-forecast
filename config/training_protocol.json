@@ -1,0 +1,19 @@
+{
+  "train_before": "2026-04-01",
+  "validation_before": "2026-07-01",
+  "final_test_start": "2026-07-01",
+  "final_test_end_exclusive": "2026-10-01",
+  "model": "small_gradient_boosting",
+  "settings": {
+    "n_estimators": 100,
+    "max_depth": 2,
+    "min_samples_leaf": 20,
+    "learning_rate": 0.05,
+    "random_state": 42
+  },
+  "primary_metric": "brier",
+  "practical_gain_over_leader": 0.0025,
+  "pair_weight": 64,
+  "minimum_pair_matches": 5,
+  "final_test_scored": false
+}

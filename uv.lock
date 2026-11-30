@@ -1032,6 +1032,8 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "hopsworks", extra = ["python"] },
+    { name = "joblib" },
+    { name = "numpy" },
     { name = "pandas" },
     { name = "requests" },
     { name = "scikit-learn" },
@@ -1046,6 +1048,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "hopsworks", extras = ["python"], specifier = "==5.2.2" },
+    { name = "joblib", specifier = ">=1.6.0" },
+    { name = "numpy", specifier = ">=2.4.6" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
