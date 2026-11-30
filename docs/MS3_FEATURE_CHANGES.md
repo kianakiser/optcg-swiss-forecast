@@ -81,11 +81,14 @@ verify the complete saved table by reading it back each time.
 | [46423148830](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46423148830) | Backfill | 27,955 |
 | [46423754567](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46423754567) | Backfill | 33,068 |
 | [46424115096](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424115096) | Daily, manual dispatch | 34,284 |
+| [46424544780](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424544780) | Daily after queue fix, manual dispatch | 35,344 |
+| [46424904713](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424904713) | Backfill | 37,157 |
 
 Daily mode added seven eligible tournaments and 1,216 rows automatically
 after dispatch. This was the new daily code, with a manual trigger. MS2's
 first native run remains after its deadline. The amended daily checkpoint
-merge preserves current review decisions ahead of the older queue.
+merge preserves current review decisions ahead of the older queue. The last
+backfill retained 12 pending cases, of which five require human review.
 
 Sources: [Limitless API](https://docs.limitlesstcg.com/developer/tournaments),
 [game formats](https://docs.limitlesstcg.com/developer/games), and the public
