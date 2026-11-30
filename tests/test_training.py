@@ -84,3 +84,16 @@ def test_replacement_requires_practical_gain_and_keeps_incumbent_on_tie():
     assert select_model(scores, .0025) == ("incumbent", "retain_incumbent")
     scores["incumbent"]["brier"] = .248
     assert select_model(scores, .0025) == ("boosted", "replace_incumbent")
+
+
+def test_player_coverage_counts_one_person_once_per_leader(tmp_path):
+    import json
+    from optcg.training.player_coverage import distinct_players
+
+    rows = frame().iloc[:2]
+    pairings = [dict(phase=1, round=1, table=index, player1="same-player", player2=f"other-{index}")
+                for index in (1, 2)]
+    (tmp_path / "event-2026-03-01.json").write_text(json.dumps({"pairings": pairings}))
+    result = distinct_players(rows, tmp_path).set_index("leader")
+    assert result.loc["A"].to_dict() == {"match_appearances": 2, "distinct_player_ids": 1}
+    assert result.loc["B"].to_dict() == {"match_appearances": 2, "distinct_player_ids": 2}
