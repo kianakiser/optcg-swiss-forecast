@@ -44,6 +44,7 @@ docker run --rm --platform linux/amd64 optcg-features --help
 ## Project evidence
 
 - [MS3 feature changes and cloud checks](docs/MS3_FEATURE_CHANGES.md)
+- [MS3 summary](docs/ms3_summary.pdf) and [training results and replay](docs/MS3_TRAINING.md)
 - [MS3 feedback tracker](docs/MS3_FEEDBACK_TRACKER.md)
 - [MS2 summary](docs/ms2_summary.pdf), [schedule evidence](docs/MS2_SCHEDULE_EVIDENCE.md) and [feature walkthrough](docs/FEATURE_WALKTHROUGH.md)
 - [Proposal](docs/proposal.pdf)

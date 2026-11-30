@@ -1,8 +1,8 @@
 # MS3 feature foundations — 30 November
 
-This is the B1/E1 implementation, before the training pipeline. The last submitted
-MS2 version stays at the `ms2` tag. Local verification and deployed evidence are
-separate: the credential-renewal retry still ran the MS2 code.
+This records B1/E1 and the subsequent cloud checks. The last submitted MS2
+version stays at the `ms2` tag. The credential-renewal retry still ran MS2 code.
+The new cloud runs below use the published MS3 changes.
 
 ## B1: data can grow
 
@@ -54,12 +54,13 @@ The existing cumulative features remain available for comparison.
 
 Eight old losses and five recent wins illustrate the difference: cumulative
 support is 13 games while recent support is five. Recent form can differ from the
-older record. Small support is still weak evidence; this feature does not by
-itself establish a better model. Training and later-sample evaluation come next.
+older record. Small support is weak evidence. In the validation ablation, the
+two new columns improved the booster by 0.000286 Brier.
 
 The extra columns use `match_features` **version 1** on publication. First
 migration can restore the old `match_features_draft` v1; later runs prefer the current group. The legacy group is
-not modified. The training feature view and model registry are still MS3 work.
+not modified. Training reads the named `matchup_training` v1 view over the
+current group. [Training results and replay](MS3_TRAINING.md).
 
 ## Checks and evidence
 
@@ -68,10 +69,23 @@ errors, admission/exclusion/pending cases, automatic growth, fresh-run state
 recovery, failed publication, reuse without refetching, malformed-event isolation,
 and the recent-pair time boundary, symmetry and leakage checks.
 
-The private real-data validation uses a separate data directory, preserving the
-existing local MS2 dataset. Exact final counts and cloud rollout status are
-recorded in the Captain's Logbook and private verification record. No candidate
-model or held-out score has been inspected in this work.
+The local check uses a separate data directory. The MS3 cloud feature runs
+verify the complete saved table by reading it back each time.
+
+| Cloud run | Mode | Verified matches |
+|---|---|---:|
+| [46420013251](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46420013251) | Backfill | 11,753 |
+| [46420939857](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46420939857) | Backfill | 15,426 |
+| [46421417823](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46421417823) | Backfill | 19,324 |
+| [46422719007](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46422719007) | Backfill | 24,036 |
+| [46423148830](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46423148830) | Backfill | 27,955 |
+| [46423754567](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46423754567) | Backfill | 33,068 |
+| [46424115096](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424115096) | Daily, manual dispatch | 34,284 |
+
+Daily mode added seven eligible tournaments and 1,216 rows automatically
+after dispatch. This was the new daily code, with a manual trigger. MS2's
+first native run remains after its deadline. The amended daily checkpoint
+merge preserves current review decisions ahead of the older queue.
 
 Sources: [Limitless API](https://docs.limitlesstcg.com/developer/tournaments),
 [game formats](https://docs.limitlesstcg.com/developer/games), and the public

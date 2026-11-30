@@ -1,61 +1,24 @@
-# MS3 working plan and MS2 feedback tracker
+# MS3 responses to MS2 feedback
 
-Working assessment, 30 November 2026. This is not the final milestone response or
-a claim of cloud deployment. The eventual `docs/ms3_summary.pdf` must have both
-achievements and responses, at most two pages, committed by 3 December at 23:59
-Zurich. Overlapping points are answered once with every applicable label.
+Checked 30 November 2026 against both peer reviews and the editorial. This
+tracker gives supporting details for the eleven responses in
+[MS3 summary](ms3_summary.pdf). The [training evidence](MS3_TRAINING.md)
+includes results, exact snapshot references and replay commands.
 
-## Decisions and evaluation safeguards
+| Labels | Status | Change and evidence |
+|---|---|---|
+| B1, A1, B2 | Changed | `discover.py`, `admission.py` and `run.py` paginate by month, apply conservative rules, retain exclusions and decisions in Hopsworks, and reuse checked matches on a fresh runner. The [daily-mode run](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424115096) admitted seven tournaments and grew the verified table from 33,068 to 34,284 matches. Ambiguous events still need review. |
+| E1, A6 | Changed | `compute.py` creates two earlier-28-day pair columns. The otherwise fixed model scored 0.243001 with them and 0.243286 without them. `test_features.py` checks the date boundary and symmetry. |
+| A2, B4 | Partly | `features.yml` runs daily without the hidden gate. The README has a badge and the Hopsworks key was renewed to 7 December. The first native MS2 run was after its deadline. The changed daily code passed in manual daily mode. A native run of the changed code is pending. |
+| A3 | Changed | Replaced the earlier unrebuildable comparison with a 142-event study. W&B retains the exact CSV and event IDs, and the public Actions run logs the scores and checksum. [Replay](MS3_TRAINING.md). |
+| A4 | Changed | `training/evaluate.py` compares cumulative rules and tests the two recent-pair columns by removing them from the otherwise fixed model. The gains are sample-specific and small relative to the full booster improvement. |
+| A5 | Changed | The run scores with and without 499 mirrors and saves per-event scores. `training/player_coverage.py` counts distinct recorded IDs from a private local source snapshot. For OP15-058, 1,054 appearances represent 89 distinct IDs in the separate 17-event audit. Repeated rounds limit independent evidence. |
+| B3 | Changed | Kept the weight of 64 and five-meeting rule. At five, the direct record gets 5/69 of the estimate. The fixed pair reference improved on the Leader rule by 0.004965 in April–June. The booster clears the unchanged 0.0025 margin against the Leader rule. `config/training_protocol.json`. |
+| E2 | Changed | [Cloud read](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46423587269) verified `matchup_training` v1 over `match_features` v1. The legacy draft table stays available for recovery. |
+| E3 | Changed | Package entry points use `python -m` and are installed in Docker and Actions. Tests use the installed package. Added types to the main discovery, admission, ingestion, calculation and training boundaries. Commits `f115b36` and `d66a886`. |
+| E4 | Changed | README gives setup, commands, data locations, jobs and links to dated evidence. Commit `45376c0`. |
+| E5 | Changed | Published feature work, prepare-only, model tracking, player coverage and package checks in separate steps. See [CI](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/tests.yml). |
 
-Kiana chose the small scikit-learn gradient-boosting model from the proposal on
-30 November. Use one fixed initial configuration, with a worked explanation.
-W&B tracking/registry and weekly GitHub Actions remain the proposed stack.
-Account integration and registry access still need real verification.
-
-Before training, complete and inspect the relevant historical coverage and verify
-the feature-store migration. Split by date, keeping every event on one date in the
-same partition. Select development/validation cutoffs from coverage before looking
-at model scores. Keep July–September 2026 test scores closed until choices are fixed.
-
-Compare the trained candidate with the 50% rule, Leader reference and fixed pair
-rule on identical matches. Use Brier as the primary score; report event counts,
-match counts and tournament-level differences. Repeat the candidate comparison
-without the new recent-pair family on development data to test whether it adds
-anything. Report all matches and non-mirror matches separately. Do not tune against
-the final test or claim that more data proves better predictions. Preserve the
-0.0025 practical-improvement margin and the fixed weight 64/five-meeting baseline.
-Specify the selection/promotion rule before scoring the final test; successful
-training alone does not justify replacing the selected model.
-
-## Response checklist
-
-| Labels | Priority | Working status and evidence | Still required |
-|---|---|---|---|
-| B1, A1, B2 | Must | **Partly.** `discover.py`, `admission.py`, `run.py` implement month/page discovery, automatic rules, exclusions, pending decisions, bounded batches, durable state and reuse. Private live local checks grew the table to 2,632 matches/14 events. | Finish historical batches, publish the implementation, verify v2 cloud storage/recovery and an unattended daily run that adds eligible matches. Full coverage is not yet claimed. |
-| E1, A6 | Must | **Partly.** `compute.py` adds earlier-28-day pair support and adjusted pair probability; `test_features.py` checks boundaries, same-date/future isolation and symmetry. | Use the family in training and compare with/without it on development data. Code presence is not evidence of improvement. |
-| A2, B4 | Should | **Partly.** Kiana renewed access on 30 November; the MS2-code retry passed. New key expiry: 7 December. The missing pre-MS2 native run remains a historical limitation. | Remove the hidden variable gate in `features.yml`, add a visible status badge, and save real scheduled evidence before this deadline. A manual retry is not a scheduled-run check. |
-| A3 | Should | **Not yet.** The published eight-event sample cannot rebuild the old 83-event study. | Prefer a clearly labelled new baseline comparison on the expanded stored data, with the exact event IDs, snapshot, split dates and command. Keep old numbers as dated development history. |
-| A4 | Should | **Partly.** Recent pair history now exists alongside cumulative history in `compute.py`. | Actually compare them; a new time window alone does not settle the old-history concern. |
-| A5 | Should | **Not yet.** Existing features count match appearances, not distinct people. | At minimum report non-mirror metrics and explain repeated-player dependence. A simple earlier distinct-player count per Leader is preferable to adding a new Elo subsystem; implement/verify it or mark that part honestly as not yet. Do not repeat the unverified 125-mirror count as current evidence. |
-| B3 | Should | **Partly.** `PAIR_WEIGHT=64` and `MIN_PAIR_MATCHES=5` are unchanged in `compute.py`. | Report their fixed later-sample results. Explain the five-game record's 5/69 contribution without claiming the earlier tiny loss difference establishes the best setting. |
-| E2 | Should | **Not yet.** The local schema-migration path targets the draft group v2. | Create a named training feature view and remove “draft” from the new production-facing training interface, with explicit version migration/readback. Local migration code is not completion of this point. |
-| E3 | Could | **Not yet.** Scripts still use bare imports and pytest path entries. | Make package execution work consistently, including callers/Docker/workflows, and annotate public interfaces if time allows. Otherwise explain the remaining limitation. |
-| E4 | Could | **Partly.** `docs/MS3_FEATURE_CHANGES.md` records current behavior, but the README still contains substantial dated MS2 status. | Keep setup/run/data location in README and move dated evidence into docs with working links. |
-| E5 | Could | **Not yet.** New assessed changes remain local/uncommitted. | Publish in reviewable steps early enough to observe CI and scheduled operation. Do not repeat the deadline-evening publication pattern. |
-
-## What must remain true
-
-- Preserve date-grouped history updates and match-key/row-loss validation.
-- Validate stored output by reading it back; do not stop at a successful upload.
-- Check swapped trained-model predictions as well as the lookup; two orientations
-  of one physical match must stay in the same split and count once in metrics.
-- Record source versions, feature names, model settings, seed, dependency lock,
-  split dates, predictions and metrics so the comparison can be rerun.
-- Date-based replay remains preliminary where historical publication time is
-  unverified; do not silently upgrade it to fully verified historical availability.
-- Register model versions with evidence; make promotion an explicit quality
-  decision. If the trained candidate fails to improve, report the failure honestly.
-
-The editorial has eleven grouped entries, covering every A1–A6, B1–B4 and E1–E5
-label. The peer reviews also praise same-day safety, reproducibility, readback and
-lookup symmetry: preserve those strengths while adding the new training code.
+The July–September 2026 final test remains sealed. Historical result
+publication dates are unverified. This milestone uses an April–June
+development comparison and registers a model eligible under that protocol.
