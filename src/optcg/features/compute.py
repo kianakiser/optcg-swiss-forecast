@@ -6,6 +6,7 @@ using this calculation remains preliminary until availability is checked.
 """
 
 from collections import Counter, deque
+from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 from itertools import groupby
 
@@ -15,18 +16,19 @@ MIN_PAIR_MATCHES = 5
 RECENT_DAYS = 28
 
 
-def win_rate(wins, matches):
+def win_rate(wins: int, matches: int) -> float:
     return wins / matches if matches else 0.5
 
 
-def matchup_probability(leader_1_rate, leader_2_rate, pair_wins, pair_matches):
+def matchup_probability(leader_1_rate: float, leader_2_rate: float,
+                        pair_wins: int, pair_matches: int) -> float:
     reference = (leader_1_rate + 1 - leader_2_rate) / 2
     if pair_matches < MIN_PAIR_MATCHES:
         return reference
     return (pair_wins + PAIR_WEIGHT * reference) / (pair_matches + PAIR_WEIGHT)
 
 
-def compute_features(matches):
+def compute_features(matches: Iterable[dict]) -> Iterator[dict]:
     """Yield one row per match, updating history only after all events of a date."""
     games, wins, recent_games, recent_wins = (Counter() for _ in range(4))
     pair_games, pair_wins = Counter(), Counter()

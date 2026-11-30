@@ -4,11 +4,14 @@ The caller fetches and retains the page. Discovery does not establish the game's
 format or eligibility: new IDs still need the project's approval checks.
 """
 
+from collections.abc import Callable
 from html.parser import HTMLParser
 from datetime import date
 import hashlib
 import re
 from urllib.parse import urlsplit
+
+from requests import Response
 
 
 class CompletedTable(HTMLParser):
@@ -45,7 +48,7 @@ class CompletedTable(HTMLParser):
             self.table_depth -= 1
 
 
-def completed_event_ids(html):
+def completed_event_ids(html: str) -> list[str]:
     """Return unique candidate IDs in page order; reject a missing or broken table."""
     parser = CompletedTable()
     parser.feed(html)
@@ -55,7 +58,8 @@ def completed_event_ids(html):
     return list(parser.ids)
 
 
-def completed_candidates(fetch, start, end):
+def completed_candidates(fetch: Callable[[str], Response], start: date,
+                         end: date) -> tuple[list[dict], list[str]]:
     """Walk every page of each calendar month, retaining completion evidence."""
     month = start.replace(day=1)
     candidates, pages = {}, []

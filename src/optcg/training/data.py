@@ -54,7 +54,8 @@ def validate_frame(frame: pd.DataFrame) -> None:
     inputs(frame, FEATURES)
 
 
-def split_by_date(frame: pd.DataFrame, train_before: str, validation_before: str):
+def split_by_date(frame: pd.DataFrame, train_before: str,
+                  validation_before: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Exclusive cutoffs keep every physical match and date in one partition."""
     if train_before >= validation_before:
         raise ValueError("Training cutoff must precede validation cutoff")

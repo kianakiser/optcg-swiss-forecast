@@ -34,7 +34,7 @@ def get(path):
     return response.json()
 
 
-def check_tournament(details, confirmed_completed):
+def check_tournament(details: dict, confirmed_completed: bool) -> tuple[str, dict[int, str]]:
     """Check the scope fields the API actually supplies."""
     if not confirmed_completed:
         raise ValueError("First confirm completion, individual play and Standard format on the event page")
@@ -58,7 +58,8 @@ def check_tournament(details, confirmed_completed):
     return day.isoformat(), phases
 
 
-def build_rows(details, standings, pairings, *, confirmed_completed=False):
+def build_rows(details: dict, standings: list[dict], pairings: list[dict], *,
+               confirmed_completed: bool = False) -> tuple[list[dict], Counter[str]]:
     """Build rows after the caller has checked completion and individual Standard play."""
     day, phases = check_tournament(details, confirmed_completed)
     leader_of = {}
@@ -128,7 +129,7 @@ def build_rows(details, standings, pairings, *, confirmed_completed=False):
     return rows, skipped
 
 
-def save_rows(rows, output):
+def save_rows(rows: list[dict], output: Path) -> None:
     """Replace an existing CSV only after a complete, nonempty write."""
     if not rows:
         raise ValueError("No eligible matches; existing CSV was left unchanged")

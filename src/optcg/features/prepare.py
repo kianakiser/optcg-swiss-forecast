@@ -1,6 +1,7 @@
 """Build a feature CSV from previously checked tournament CSV files."""
 
 import argparse
+from collections.abc import Iterable, Sequence
 import csv
 from datetime import date
 from pathlib import Path
@@ -9,7 +10,7 @@ from tempfile import NamedTemporaryFile
 from optcg.features.compute import compute_features
 
 
-def read_matches(paths):
+def read_matches(paths: Iterable[Path]) -> list[dict]:
     matches = {}
     tournament_dates = {}
     for path in paths:
@@ -44,7 +45,7 @@ def read_matches(paths):
     return list(matches.values())
 
 
-def write_features(rows, output):
+def write_features(rows: Sequence[dict], output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -59,7 +60,7 @@ def write_features(rows, output):
             temporary.unlink(missing_ok=True)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--output", required=True, type=Path)

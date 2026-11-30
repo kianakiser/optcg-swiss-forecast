@@ -25,7 +25,7 @@ class FormatRow(HTMLParser):
             self.in_format = False
 
 
-def decide(details, html):
+def decide(details: dict, html: str) -> tuple[str, str]:
     """Caller must supply evidence from the completed-tournaments listing.
 
     Policy: a normal Standard-format event without team/custom indicators is

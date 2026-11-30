@@ -33,11 +33,11 @@ POLICY_VERSION = 2
 next_request_at = 0.0
 
 
-def utc_now():
+def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def save_json(value, path):
+def save_json(value: dict | list, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -51,7 +51,7 @@ def save_json(value, path):
             temporary.unlink(missing_ok=True)
 
 
-def approved_events(path):
+def approved_events(path: Path) -> list[dict]:
     events = json.loads(path.read_text())
     if not isinstance(events, list) or not events:
         raise ValueError("The approved-event list must be nonempty")
@@ -65,7 +65,7 @@ def approved_events(path):
     return events
 
 
-def fetch(url):
+def fetch(url: str) -> requests.Response:
     global next_request_at
     if time.monotonic() < next_request_at:
         print("Waiting for the source's reported rate-limit reset", flush=True)
@@ -83,7 +83,7 @@ def fetch(url):
     return response
 
 
-def fetch_event(event_id, details=None):
+def fetch_event(event_id: str, details: dict | None = None) -> dict:
     answers, requests_log = ({}, []) if details is None else ({"details": details}, [])
     for endpoint in (("details", "standings", "pairings") if details is None else ("standings", "pairings")):
         url = f"{API}/{event_id}/{endpoint}"
@@ -103,7 +103,7 @@ def fetch_event(event_id, details=None):
     return {**answers, "requests": requests_log, "fetched_at": utc_now()}
 
 
-def merge_event(history, event_id, rows):
+def merge_event(history: list[dict], event_id: str, rows: list[dict]) -> list[dict]:
     old = {tuple(row[key] for key in KEYS) for row in history if row["tournament_id"] == event_id}
     new = {tuple(row[key] for key in KEYS) for row in rows}
     if not rows or old - new:
@@ -180,14 +180,14 @@ def validate_state(value):
     return value
 
 
-def collect_candidates(mode, start, end):
+def collect_candidates(mode: str, start: date, end: date) -> tuple[list[dict], list[str]]:
     if mode == "daily":
         first = end.replace(day=1)
         start = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
     return completed_candidates(fetch, start, end)
 
 
-def assess_candidate(candidate):
+def assess_candidate(candidate: dict) -> tuple[str, dict, dict | None]:
     event_id = candidate["id"]
     if "players" in candidate and int(candidate["players"]) < 32:
         return "excluded", {"id": event_id, "reason": "Fewer than 32 players"}, None
@@ -205,7 +205,7 @@ def assess_candidate(candidate):
               "page_sha256": hashlib.sha256(page.content).hexdigest()}
     return status, record, details
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("backfill", "daily"), required=True)
     parser.add_argument("--publish", action="store_true", help="Restore history from and write verified output to Hopsworks")

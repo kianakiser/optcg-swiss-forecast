@@ -18,9 +18,6 @@ dev = [
     "pytest>=9.2.0",
 ]
 
-[tool.pytest.ini_options]
-pythonpath = ["src"]
-
 [build-system]
 requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
