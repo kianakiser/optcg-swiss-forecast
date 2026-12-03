@@ -83,6 +83,8 @@ verify the complete saved table by reading it back each time.
 | [46424115096](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424115096) | Daily, manual dispatch | 34,284 |
 | [46424544780](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424544780) | Daily after queue fix, manual dispatch | 35,344 |
 | [46424904713](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46424904713) | Backfill | 37,157 |
+| [46621844610](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46621844610) | Daily, scheduled 1 December | 37,157 |
+| [46929159700](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/46929159700) | Daily, scheduled 2 December | 37,346 |
 
 Daily mode added seven eligible tournaments and 1,216 rows automatically
 after dispatch. This was the new daily code, with a manual trigger. MS2's

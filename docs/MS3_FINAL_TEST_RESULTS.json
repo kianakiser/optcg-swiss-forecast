@@ -1,0 +1,32 @@
+{
+  "manifest_sha256": "8826689720e0ad09391a25c457f6add7454231e68be92d7ff426bdcbce5dd306",
+  "final_test_scored": true,
+  "scores": {
+    "constant": {
+      "brier": 0.25,
+      "nonmirror_brier": 0.25
+    },
+    "leader": {
+      "brier": 0.2492158789922897,
+      "nonmirror_brier": 0.24912621751929942
+    },
+    "pair": {
+      "brier": 0.2466705348019012,
+      "nonmirror_brier": 0.24628982219377574
+    },
+    "boosted": {
+      "brier": 0.2463913157602031,
+      "nonmirror_brier": 0.24597867543898308
+    },
+    "boosted_without_recent_pair": {
+      "brier": 0.24654041558860462,
+      "nonmirror_brier": 0.24614482430714452
+    }
+  },
+  "matches": 6812,
+  "events": 39,
+  "nonmirror_matches": 6113,
+  "booster_gain_over_leader": 0.002824563232086602,
+  "booster_gain_over_pair": 0.0002792190416981144,
+  "clears_leader_margin": true
+}

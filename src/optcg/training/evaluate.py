@@ -14,14 +14,19 @@ def evaluate(train: pd.DataFrame, validation: pd.DataFrame,
     if incumbent is not None:
         models["incumbent"] = incumbent
 
-    predictions = validation[KEYS + ["date", "leader_1", "leader_2", "label"]].copy()
+    metrics, predictions, by_event = score_models(models, validation)
+    return models, metrics, predictions, by_event
+
+
+def score_models(models: dict[str, MatchupModel], matches: pd.DataFrame) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
+    predictions = matches[KEYS + ["date", "leader_1", "leader_2", "label"]].copy()
     nonmirror = predictions["leader_1"] != predictions["leader_2"]
     if not nonmirror.any():
-        raise ValueError("Validation needs non-mirror matches")
+        raise ValueError("Evaluation needs non-mirror matches")
     losses = pd.DataFrame(index=predictions.index)
     metrics = {}
     for name, model in models.items():
-        predictions[name] = model.probabilities(validation)
+        predictions[name] = model.probabilities(matches)
         losses[name] = (predictions[name] - predictions["label"]) ** 2
         metrics[name] = {"brier": float(losses[name].mean()),
                          "nonmirror_brier": float(losses.loc[nonmirror, name].mean())}
@@ -35,7 +40,7 @@ def evaluate(train: pd.DataFrame, validation: pd.DataFrame,
             event.loc[nonmirror].assign(loss=losses.loc[nonmirror, name])
             .groupby(["tournament_id", "date"])["loss"].mean()
         )
-    return models, metrics, predictions, event_results.reset_index()
+    return metrics, predictions, event_results.reset_index()
 
 
 def select_model(metrics: dict, margin: float) -> tuple[str, str]:

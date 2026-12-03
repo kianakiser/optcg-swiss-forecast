@@ -9,7 +9,7 @@ after five, the direct record gets 5/69 of the combined estimate.
 ## Fixed protocol
 
 - Fit on dates before 1 April 2026. Compare on 1 April to 30 June 2026.
-- Keep 1 July to 30 September 2026 closed. No final test predictions are made.
+- Reserve 1 July to 30 September 2026 for a one-time final test after model selection.
 - Use earlier dates only in historical rates. Each date is processed as a group.
   Replay by tournament date is preliminary because historical result
   publication times could differ from the tournament date.
@@ -85,7 +85,8 @@ dataset v3. The 27,171 rows include 21,962 training matches (106 events,
 The booster gains 0.005695 over the Leader rule and 0.000730 over the pair
 rule. The recent-pair ablation gain is 0.000286 overall and 0.000316 on
 non-mirrors. These are small sample-specific gains for the recent inputs.
-Per-event files are available in the evaluation artifact. The final test remains closed.
+Per-event validation files are available in the evaluation artifact. The later
+[final test](MS3_FINAL_TEST_REVIEW.md) used the saved model once after selection.
 
 The [initial W&B run](https://forge.coreweave.com/wandb/kiana-kiser-hochschule-luzern/optcg-swiss-forecast/runs/p7hfh78s)
 saved `ms3-matchup-benchmark:v0`, `ms3-matchup-evaluation:v0` and
@@ -102,6 +103,8 @@ five scores. It loaded `optcg-boosted:v0`, measured an exact validation tie,
 left `best` on v0 and linked `optcg-boosted:v1` as `candidate`.
 [W&B rerun](https://forge.coreweave.com/wandb/kiana-kiser-hochschule-luzern/optcg-swiss-forecast/runs/v02i2sgj).
 
-The automatic trigger is Thursday at 06:43 UTC (07:43 Zurich on 3 December).
-The two successful cloud training jobs were manual dispatches. Native weekly
-execution is pending its first scheduled run.
+The [automatic trigger](../.github/workflows/training.yml) is Thursday at
+06:43 UTC (07:43 Zurich on 3 December). Both successful training runs were
+manually dispatched. At 16:36 Zurich on 3 December, the [training run
+history](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml)
+showed no scheduled run.
