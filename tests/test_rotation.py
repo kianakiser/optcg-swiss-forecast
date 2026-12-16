@@ -44,26 +44,26 @@ def test_weekly_selection_cannot_use_test_winners(tmp_path):
     assert first["test_scores"]["selected"] == first["test_scores"][first["chosen_model"]]
 
 
-def test_replay_covers_full_weeks_and_marks_partial_month_by_cutoff():
+def test_replay_covers_only_completed_weeks():
     plans = list(windows(BASE, date(2026, 9, 1), date(2026, 12, 15)))
-    weeks = [p for kind, p in plans if kind == "weekly"]
-    months = [p for kind, p in plans if kind == "monthly"]
-    assert len(weeks) == 15 and len(months) == 4
-    for series in (weeks, months):
-        assert series[0]["final_test_start"] == "2026-09-01"
-        assert series[-1]["final_test_end_exclusive"] == "2026-12-15"
-        for prev, cur in zip(series, series[1:]):
-            assert prev["final_test_end_exclusive"] == cur["final_test_start"]
-            assert prev["validation_before"] == cur["train_before"]
+    assert {kind for kind, _ in plans} == {"weekly"}
+    weeks = [plan for _, plan in plans]
+    assert len(weeks) == 15
+    assert weeks[0]["final_test_start"] == "2026-09-01"
+    assert weeks[-1]["final_test_end_exclusive"] == "2026-12-15"
+    for prev, cur in zip(weeks, weeks[1:]):
+        assert prev["final_test_end_exclusive"] == cur["final_test_start"]
+        assert prev["validation_before"] == cur["train_before"]
 
 
-def test_both_schedules_score_the_same_matches():
+def test_replay_scores_each_week_once():
     dates = ["2026-02-01", "2026-08-10", "2026-08-27", "2026-09-02", "2026-09-11"]
     rows = [dict(tournament_id=day, date=day, phase=1, round=1, table=i+1,
                  leader_1="A", leader_2="B", label=i % 2) for day in dates for i in range(10)]
     frame = prepare_frame(rows).assign(source_fetched_at="2026-12-16")
     scores = replay(frame, BASE, date(2026, 9, 1), date(2026, 9, 15))
-    assert scores.groupby("cadence").matches.sum().to_dict() == {"monthly": 20, "weekly": 20}
+    assert scores["cadence"].tolist() == ["weekly", "weekly"]
+    assert scores["matches"].tolist() == [10, 10]
     assert {"boosted_without_recent_pair", "boosted", "constant", "leader", "pair"} <= set(scores)
     assert scores["constant"].eq(0.25).all()
 
@@ -79,6 +79,9 @@ def test_replay_matches_calendar_months_even_if_weeks_cross_boundaries():
     scores = replay(frame, BASE, date(2026, 7, 1), date(2026, 8, 4), detail)
     assert scores.iloc[0]["test_start"] == "2026-07-01"
     assert scores.iloc[0]["validation_end"] == "2026-06-29"
-    assert scores.groupby("cadence").matches.sum().to_dict() == {"monthly": 60, "weekly": 60}
-    for _, part in pd.DataFrame(detail).groupby("cadence"):
-        assert part.groupby("month").matches.sum().to_dict() == {"2026-07": 50, "2026-08": 10}
+    assert scores.groupby("cadence").matches.sum().to_dict() == {"weekly": 60}
+    breakdown = pd.DataFrame(detail)
+    assert set(breakdown["cadence"]) == {"weekly"}
+    assert breakdown.groupby("month").matches.sum().to_dict() == {"2026-07": 50, "2026-08": 10}
+    assert (breakdown["pair"] * breakdown["matches"]).sum() == pytest.approx(
+        (scores["pair"] * scores["matches"]).sum())

@@ -52,12 +52,12 @@ tournament dates cannot prove when the results appeared online. Earlier test
 matches can enter later training. The [replacement rule](src/optcg/training/evaluate.py)
 stays the same. A missing period stops training before registration.
 
-To check historical results, choose **replay** under Matchup training and enter
+To check the weekly schedule, choose **replay** under Matchup training and enter
 the first day of a month in **replay_from**. The [replay](src/optcg/training/replay.py)
-compares weekly and monthly schedules from a rebuilt pre-April reference model.
-It writes a separate W&B report using a single current snapshot, without changing
-the registry. These are retrospective estimates. The last month may be partial.
-The MS3 submission and its one-time test refer to the earlier fixed protocol.
+reads one Hopsworks snapshot. It rebuilds the original model using matches before
+April 2026 and compares it with fresh weekly candidates on the same later games.
+The original MS3 test covered July–September. The replay can extend beyond it.
+The W&B report groups weekly forecasts by date and leaves the registry unchanged.
 
 ## Project evidence
 

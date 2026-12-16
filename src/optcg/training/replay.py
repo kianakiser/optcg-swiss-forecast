@@ -1,4 +1,4 @@
-"""Compare past windows on one snapshot. Never read or update registry aliases."""
+"""Replay weekly training on one snapshot. Never read or update registry aliases."""
 
 import argparse
 from datetime import date, timedelta, datetime, timezone
@@ -19,31 +19,24 @@ def windows(base, start, end):
     first_tuesday = start - timedelta(days=(start.weekday() - 1) % 7)
     for thursday in pd.date_range(first_tuesday + timedelta(days=9), end + timedelta(days=2), freq="W-THU"):
         yield "weekly", weekly_protocol(base, thursday.date())
-    for month in pd.date_range(start, end - timedelta(days=1), freq="MS"):
-        month_start = month.date()
-        validation = (month_start - timedelta(days=1)).replace(day=1)
-        stop = min(end, (month_start + timedelta(days=32)).replace(day=1))
-        yield "monthly", {**base, "train_before": validation.isoformat(),
-                          "validation_before": month_start.isoformat(), "final_test_start": month_start.isoformat(),
-                          "final_test_end_exclusive": stop.isoformat()}
 
 
 def replay(frame, base, start, end, monthly_detail=None):
     frame = frame.sort_values(["date"] + KEYS).reset_index(drop=True)
     fixed = fit_model(frame.loc[frame.date < base["train_before"]])
-    current = {"weekly": fixed, "monthly": fixed}
+    current = fixed
     rows = []
     for cadence, protocol in windows(base, start, end):
         if protocol["train_before"] < base["train_before"]:
             raise ValueError("Validation must follow the reference model’s training period")
         train, validation, test = partitions(frame, protocol)
         test = test.loc[test.date >= start.isoformat()]
-        methods, metrics, _, _ = evaluate(train, validation, current[cadence])
+        methods, metrics, _, _ = evaluate(train, validation, current)
         chosen, decision = select_model(metrics, protocol["practical_gain_over_leader"])
-        current[cadence] = methods[chosen]
+        current = methods[chosen]
         scores = test_scores({**methods, "fixed": fixed}, chosen, test)
         if monthly_detail is not None:
-            # Break cross-month weeks at midnight for like-for-like reporting only.
+            # Group weekly predictions by calendar month without fitting again.
             for month, subset in test.groupby(test.date.str[:7]):
                 monthly_detail.append({"cadence": cadence, "month": month, "matches": len(subset),
                                        **{key: float(((model.probabilities(subset) - subset.label) ** 2).mean())
