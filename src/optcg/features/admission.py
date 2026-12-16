@@ -3,7 +3,7 @@
 from html.parser import HTMLParser
 import re
 
-from optcg.features.ingest_one import check_tournament
+from optcg.features.ingest_one import OutOfScope, check_tournament
 
 
 class FormatRow(HTMLParser):
@@ -32,7 +32,9 @@ def decide(details: dict, html: str) -> tuple[str, str]:
     treated as individual play. This is source categorisation, not proof that
     an organiser accurately described their event. Ambiguous cases stay pending.
     """
-    name = details.get("name", "")
+    name = details.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return "pending", "Missing tournament name, cannot check for team play"
     team = r"\b(?:teams?|trios|3\s*(?:v(?:s)?\.?|x)\s*3)\b"
     parser = FormatRow()
     parser.feed(html)
@@ -41,8 +43,10 @@ def decide(details: dict, html: str) -> tuple[str, str]:
         return "excluded", "Team/3v3 event"
     try:
         check_tournament(details, confirmed_completed=True)
-    except (ValueError, KeyError, TypeError) as error:
+    except OutOfScope as error:
         return "excluded", str(error)
+    except (ValueError, KeyError, TypeError) as error:
+        return "pending", f"Incomplete or invalid tournament details: {error}"
     if details.get("format") not in (None, "STANDARD"):
         return "excluded", "Not Standard format"
     if details.get("specialRules") or details.get("bannedCards") or details.get("multideck"):

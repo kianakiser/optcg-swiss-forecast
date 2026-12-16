@@ -82,3 +82,15 @@ def test_recent_pair_is_symmetric_and_same_day_results_do_not_leak():
     mirror = list(compute_features([match("2026-01-01", "A", "A"), match("2026-01-02", "A", "A")]))[-1]
     assert mirror["matchup_recent_matches"] == 1
     assert mirror["matchup_recent_win_rate"] == 0.5
+
+
+def test_new_win_updates_both_leaders_only_on_later_dates():
+    history = [match("2026-01-01", label=int(i < 6)) for i in range(10)]
+    incoming = match("2026-01-02", label=1)
+    later = match("2026-01-03")
+    rows = list(compute_features([*history, incoming, later]))
+    assert rows[-2]["label"] == 1
+    assert rows[-2]["leader_1_win_rate"] == 6 / 10
+    assert rows[-2]["leader_2_win_rate"] == 4 / 10
+    assert rows[-1]["leader_1_win_rate"] == 7 / 11
+    assert rows[-1]["leader_2_win_rate"] == 4 / 11

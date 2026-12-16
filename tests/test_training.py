@@ -115,15 +115,17 @@ def test_selection_includes_exact_decimal_margin(reference, candidate, expected)
 
 
 @pytest.mark.parametrize("copy_on_write", [False, True])
-def test_pair_prediction_keeps_input_rates_unchanged(copy_on_write):
+@pytest.mark.parametrize("kind,expected", [("pair", 0.6), ("leader", 0.625)])
+def test_rule_prediction_keeps_input_rates_unchanged(copy_on_write, kind, expected):
     from optcg.training.model import MatchupModel
 
     with pd.option_context("mode.copy_on_write", copy_on_write):
         matches = pd.DataFrame({
             "leader_1": ["A", "A"], "leader_2": ["A", "B"],
+            "leader_1_win_rate": [0.75, 0.75], "leader_2_win_rate": [0.75, 0.5],
             "matchup_win_rate": [0.7, 0.6],
         })
         original = matches.copy()
-        result = MatchupModel("pair").probabilities(matches)
-        np.testing.assert_array_equal(result, [0.5, 0.6])
+        result = MatchupModel(kind).probabilities(matches)
+        np.testing.assert_array_equal(result, [0.5, expected])
         pd.testing.assert_frame_equal(matches, original)

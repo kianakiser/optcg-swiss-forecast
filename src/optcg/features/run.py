@@ -6,7 +6,7 @@ Previously saved events are reused unless --refresh is explicitly requested.
 
 import argparse
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -19,13 +19,12 @@ import requests
 
 from optcg.features.discover import completed_candidates
 from optcg.features.admission import decide
-from optcg.features.ingest_one import API, EARLIEST_DATE, build_rows
+from optcg.features.ingest_one import API, EARLIEST_DATE, MIN_PLAYERS, build_rows
 from optcg.features.prepare import read_matches, write_features
 from optcg.features.store import KEYS, connect, prepare_frame, publish_frame
 
 
 APPROVED = Path("config/approved_events.json")
-COMPLETED = "https://play.limitlesstcg.com/tournaments/completed?game=OP&show=100"
 GROUP = "match_features"
 GROUP_VERSION = 1
 LEGACY_GROUP = "match_features_draft"
@@ -120,7 +119,8 @@ def pending_events(value):
     return value
 
 
-def restore_pending(dataset):
+def resource_paths(dataset):
+    """Read all pages so recent checkpoints are included even in large projects."""
     files, offset = [], 0
     while True:
         page = dataset.list("Resources", offset=offset, limit=1000)
@@ -130,6 +130,11 @@ def restore_pending(dataset):
         if len(page) < 1000:
             break
         offset += len(page)
+    return files
+
+
+def restore_pending(dataset):
+    files = resource_paths(dataset)
     checkpoints = sorted(path for path in files if re.fullmatch(
         r"/?Resources/optcg_pending_events_\d{8}T\d{6}_[0-9a-f]{8}\.json", path))
     snapshots = sorted(path for path in files if re.fullmatch(
@@ -148,17 +153,8 @@ def restore_pending(dataset):
     return []
 
 
-
 def restore_state(dataset):
-    files, offset = [], 0
-    while True:
-        page = dataset.list("Resources", offset=offset, limit=1000)
-        if not isinstance(page, list) or any(not isinstance(path, str) for path in page):
-            raise ValueError("Invalid remote state listing")
-        files.extend(page)
-        if len(page) < 1000:
-            break
-        offset += len(page)
+    files = resource_paths(dataset)
     states = sorted(path for path in files if re.fullmatch(
         r"/?Resources/optcg_ingestion_state_\d{8}T\d{6}_[0-9a-f]{8}\.json", path))
     if not states:
@@ -180,17 +176,16 @@ def validate_state(value):
     return value
 
 
-def collect_candidates(mode: str, start: date, end: date) -> tuple[list[dict], list[str]]:
+def discovery_start(mode: str, start: date, end: date) -> date:
+    """Daily runs revisit the previous and current calendar month for late results."""
     if mode == "daily":
-        first = end.replace(day=1)
-        start = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
-    return completed_candidates(fetch, start, end)
+        previous_month = end.replace(day=1) - timedelta(days=1)
+        return previous_month.replace(day=1)
+    return start
 
 
 def assess_candidate(candidate: dict) -> tuple[str, dict, dict | None]:
     event_id = candidate["id"]
-    if "players" in candidate and int(candidate["players"]) < 32:
-        return "excluded", {"id": event_id, "reason": "Fewer than 32 players"}, None
     response = fetch(f"{API}/{event_id}/details")
     details = response.json()
     if details.get("id") != event_id:
@@ -204,6 +199,7 @@ def assess_candidate(candidate: dict) -> tuple[str, dict, dict | None]:
               "completion_sha256": candidate.get("completion_sha256"),
               "page_sha256": hashlib.sha256(page.content).hexdigest()}
     return status, record, details
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -219,8 +215,8 @@ def main() -> None:
     if args.start_date > args.end_date or args.max_new_events < 1:
         parser.error("Use an ordered date range and a positive new-event limit")
     data = args.data_dir
+    # Start with the manually checked events. Saved approvals extend this list.
     events = approved_events(APPROVED)
-    ids = {event["id"] for event in events}
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "_" + uuid4().hex[:8]
     snapshot = {"run_id": run_id, "started_at": utc_now(), "mode": args.mode, "events": {}}
     history_path = data / "history.csv"
@@ -272,7 +268,7 @@ def main() -> None:
                 and not args.refresh):
             continue
         cached_path = data / "source_cache" / f"{event_id}.json"
-        if args.mode == "backfill" and cached_path.exists():
+        if args.mode == "backfill" and not args.refresh and cached_path.exists():
             source = json.loads(cached_path.read_text())
         else:
             source = fetch_event(event_id)
@@ -287,7 +283,8 @@ def main() -> None:
         snapshot["events"][event_id] = {"eligibility": event, "source": source, "kept": len(rows), "skipped": dict(skipped)}
         print(f"{event_id}: {len(rows)} matches; excluded {dict(skipped)}", flush=True)
 
-    candidates, pages = collect_candidates(args.mode, args.start_date, args.end_date)
+    start = discovery_start(args.mode, args.start_date, args.end_date)
+    candidates, pages = completed_candidates(fetch, start, args.end_date)
     pending_path = data / "pending_events.json"
     previous = restore_pending(project.get_dataset_api()) if project is not None and args.mode == "daily" else []
     if pending_path.exists():
@@ -304,8 +301,10 @@ def main() -> None:
         if (pending.get(event_id, {}).get("requires_review")
                 and pending[event_id].get("policy_version", 1) >= POLICY_VERSION and not args.refresh):
             continue
-        if "players" in candidate and int(candidate["players"]) < 32:
-            excluded[event_id] = {"id": event_id, "reason": "Fewer than 32 players",
+        # A missing or malformed count needs the API details before we can decide.
+        players = str(candidate.get("players", ""))
+        if players.isascii() and players.isdecimal() and int(players) < MIN_PLAYERS:
+            excluded[event_id] = {"id": event_id, "reason": f"Fewer than {MIN_PLAYERS} players",
                                   "completion_url": candidate["completion_url"]}
             pending.pop(event_id, None)
             continue
@@ -344,7 +343,7 @@ def main() -> None:
     for event in events:
         event["matches"] = counts[event["id"]]
     state = {"approved": events, "excluded": list(excluded.values()), "pending": pending}
-    snapshot["discovery"] = {"pages": pages, "start": str(args.start_date), "end": str(args.end_date)}
+    snapshot["discovery"] = {"pages": pages, "start": str(start), "end": str(args.end_date)}
     snapshot["pending_events"] = pending
     review_count = sum(bool(item.get("requires_review")) for item in pending)
     print(f"{len(pending)} tournaments awaiting review or the next ingestion batch "

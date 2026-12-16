@@ -14,12 +14,8 @@ import pandas as pd
 from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view, split_by_date, validate_frame
 from optcg.training.evaluate import evaluate, select_model
-from optcg.training.model import MODEL_SETTINGS
-from optcg.training.rotation import partitions, test_scores, weekly_protocol
+from optcg.training.rotation import partitions, read_protocol, test_scores, weekly_protocol
 from optcg.training.tracking import read_incumbent, track
-
-
-PROTOCOL = Path("config/training_protocol.json")
 
 
 def coverage(frame: pd.DataFrame) -> dict:
@@ -55,9 +51,12 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
 
     snapshot = directory / "dataset.csv"
     frame.reindex(sorted(frame.columns), axis=1).to_csv(snapshot, index=False)
+    splits = {"train": train, "validation": validation}
+    if weekly:
+        splits["test"] = test
     event_list = pd.concat([subset.groupby(["date", "tournament_id"]).size()
                             .rename("matches").reset_index().assign(split=name)
-                            for name, subset in (("train", train), ("validation", validation))])
+                            for name, subset in splits.items()])
     event_list.to_csv(directory / "events.csv", index=False)
     save_json(directory / "protocol.json", protocol)
     predictions.to_csv(directory / "predictions.csv", index=False)
@@ -96,10 +95,8 @@ def main() -> None:
     parser.add_argument("--track", action="store_true", help="Use the W&B project and model registry")
     parser.add_argument("--initial-registration", action="store_true", help="Allow the first registry version")
     args = parser.parse_args()
-    protocol = json.loads(PROTOCOL.read_text())
+    protocol = read_protocol()
     cutoff = protocol["validation_before"]
-    if protocol["final_test_scored"] or cutoff != protocol["final_test_start"] or protocol["settings"] != MODEL_SETTINGS:
-        raise ValueError("Benchmark settings conflict with the frozen training protocol")
     if args.weekly:
         protocol = weekly_protocol(protocol, datetime.now(timezone.utc).date())
         cutoff = protocol["final_test_end_exclusive"]

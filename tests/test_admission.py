@@ -26,3 +26,17 @@ def test_out_of_scope_events_have_an_exclusion_reason(changes):
 
 def test_ambiguous_team_wording_stays_pending():
     assert decide(source()["details"], STANDARD + '<p>Team side event</p>')[0] == "pending"
+
+
+@pytest.mark.parametrize("changes", [
+    {"date": None}, {"date": "bad-date"}, {"players": "32"}, {"game": None},
+    {"phases": []}, {"phases": [{"phase": 1, "type": None}]}, {"name": None},
+])
+def test_invalid_details_stay_pending_instead_of_permanently_excluding_an_event(changes):
+    assert decide({**source()["details"], **changes}, STANDARD)[0] == "pending"
+
+
+def test_missing_event_date_stays_pending():
+    details = source()["details"]
+    del details["date"]
+    assert decide(details, STANDARD)[0] == "pending"

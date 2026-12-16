@@ -7,7 +7,7 @@ import pytest
 
 from optcg.features.store import prepare_frame
 from optcg.training.replay import replay, windows
-from optcg.training.rotation import partitions, weekly_protocol
+from optcg.training.rotation import partitions, read_protocol, weekly_protocol
 from optcg.training.run import train_run
 
 
@@ -37,11 +37,26 @@ def test_weekly_selection_cannot_use_test_winners(tmp_path):
     with pytest.raises(ValueError, match="test period"):
         partitions(pd.concat([train, val]), protocol)
     first = train_run(frame, {}, protocol, tmp_path, False, False)
+    events = pd.read_csv(next(tmp_path.glob("*/events.csv")))
+    assert events.groupby("split").matches.sum().to_dict() == {"train": 40, "validation": 80, "test": 80}
+    assert set(events.loc[events.split == "test", "tournament_id"]) == set(test.tournament_id)
     frame.loc[frame.date >= "2026-12-08", "label"] = 1
     second = train_run(frame, {}, protocol, tmp_path, False, False)
     assert first["scores"] == second["scores"]
     assert first["chosen_model"] == second["chosen_model"]
     assert first["test_scores"]["selected"] == first["test_scores"][first["chosen_model"]]
+
+
+def test_training_and_replay_reject_changed_model_settings(tmp_path):
+    path = tmp_path / "protocol.json"
+    path.write_text(json.dumps({**BASE, "settings": {**BASE["settings"], "max_depth": 6}}))
+    with pytest.raises(ValueError, match="frozen training protocol"):
+        read_protocol(path)
+
+
+def test_replay_cannot_test_on_original_validation_matches():
+    with pytest.raises(ValueError, match="2026-07-01"):
+        replay(pd.DataFrame(), BASE, date(2026, 6, 1), date(2026, 9, 1))
 
 
 def test_replay_covers_only_completed_weeks():

@@ -56,7 +56,7 @@ class MatchupModel:
 
     def probabilities(self, frame: pd.DataFrame) -> np.ndarray:
         if self.kind == "leader":
-            probability = ((frame["leader_1_win_rate"] + 1 - frame["leader_2_win_rate"]) / 2).to_numpy()
+            probability = ((frame["leader_1_win_rate"] + 1 - frame["leader_2_win_rate"]) / 2).to_numpy(copy=True)
         elif self.kind == "pair":
             probability = frame["matchup_win_rate"].to_numpy(dtype=float, copy=True)
         elif self.kind == "constant":

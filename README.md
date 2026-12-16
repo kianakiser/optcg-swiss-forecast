@@ -14,11 +14,46 @@ The project evaluates historical predictions. A live player app is planned for M
 |---|---|---|
 | 1. Schedule | [Daily workflow](.github/workflows/features.yml) | GitHub Actions starts Python daily at 21:17 UTC. |
 | 2. Collect | [Feature pipeline](src/optcg/features/run.py) | Join Limitless pairings and standings, then merge eligible matches with saved history. |
-| 3. Calculate | [Feature calculations](src/optcg/features/compute.py) | Use earlier dates to compute 12 inputs. Keep the winner as a separate label. |
+| 3. Calculate | [Feature calculations](src/optcg/features/compute.py) | Recalculate 12 features from the combined match history. Each result counts from the next date onwards. |
 | 4. Store | [Hopsworks](src/optcg/features/store.py) | Write one row per match and verify it by reading it back. |
 | 5. Train | [Training pipeline](src/optcg/training/run.py) | Fit gradient-boosted trees and [compare models](src/optcg/training/evaluate.py) on the same validation matches. |
 | 6. Register | [W&B tracking](src/optcg/training/tracking.py) | Save scores and model versions. The selected version carries the alias `best`. |
 | 7. Predict | [Matchup model](src/optcg/training/model.py) | Calculate the first Leader’s win probability in both orders and average the results from that Leader’s perspective. |
+
+**How a new result counts.** Suppose the first Leader has won 6 of 10 matches.
+The daily job downloads one more win. For that match, the win rate going in
+was 60%. A separate column called `label` records what happened (1 for a win
+by the first Leader, 0 for a loss). For a match on a later date, that win
+now counts and the rate is 7 out of 11, or 63.6%. All matches on the same
+date use the same earlier history. This keeps the answer out of its own inputs.
+
+## What the two config files control
+
+- [Approved events](config/approved_events.json) lists the eight tournaments
+  checked by hand for MS2. It stores their IDs and the evidence for including
+  them. The [daily job](src/optcg/features/run.py) restores saved approvals and
+  matches, checks new listings and saves new decisions outside Git. Adding a
+  tournament to this file by hand is unnecessary for routine updates.
+- [Training protocol](config/training_protocol.json) records the original MS3
+  dates, model settings and selection rules. With fewer than five direct
+  meetings, the pair rule uses the Leader rule alone. From five onwards it
+  gives the Leader rule a weight of 64 and each meeting a weight of one.
+  [Weekly training](src/optcg/training/rotation.py) moves the dates in memory.
+
+## How the model was chosen
+
+The [comparison](src/optcg/training/evaluate.py) fits the same
+[gradient boosting classifier](src/optcg/training/model.py) twice. The full
+version uses 12 inputs. The 10-input version leaves out the number of direct
+meetings and the smoothed win rate for that pair over the previous 28 days.
+That comparison measures how much those two inputs help.
+
+On the [April–June validation matches](docs/MS3_TRAINING.md#verified-on-30-november-2026),
+the full model had the lowest Brier score. It beat all three simple rules
+(50%, Leader and pair) and cleared the required 0.0025 improvement over the
+Leader rule. The [July–September test](docs/MS3_FINAL_TEST_REVIEW.md) came
+after selection. On weekly runs the full model must also beat the registered
+model by at least 0.0025 to replace it.
 
 ## Run locally
 
@@ -54,7 +89,8 @@ use the [original MS3 dates](config/training_protocol.json).
 <details>
 <summary>Build and check the Docker image</summary>
 
-The image packages the feature job. Linux AMD64 supports the Hopsworks
+The image packages the feature job. The [Dockerfile](Dockerfile) pins a
+specific Python image from Google's mirror. Linux AMD64 supports the Hopsworks
 client dependency. The help command checks startup without publishing data.
 The scheduled workflows use Python and uv directly.
 
@@ -79,7 +115,8 @@ In GitHub Actions, select **Matchup training** and choose a mode.
 - **prepare** checks the data without fitting a model.
 - **train** compares the candidate with the current model and the simple rules.
 - **replay** compares weekly candidates with the original model on the same
-  historical matches. Set `replay_from` to the first day of a month.
+  historical matches. Set `replay_from` to the first day of a month from
+  July 2026 onwards, at least 32 days before the latest Tuesday cutoff.
   The [report](scripts/replay_report.py) groups weekly results by month and
   leaves the registry unchanged.
 

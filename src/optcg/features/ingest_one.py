@@ -34,27 +34,39 @@ def get(path):
     return response.json()
 
 
+class OutOfScope(ValueError):
+    """The source gives enough information to rule this tournament out."""
+
+
 def check_tournament(details: dict, confirmed_completed: bool) -> tuple[str, dict[int, str]]:
     """Check the scope fields the API actually supplies."""
     if not confirmed_completed:
         raise ValueError("First confirm completion, individual play and Standard format on the event page")
     if not isinstance(details.get("id"), str) or not details["id"].strip():
         raise ValueError("Tournament has a missing or malformed ID")
-    if details.get("game") != "OP":
-        raise ValueError("Tournament must be One Piece (OP)")
-    if type(details.get("players")) is not int or details["players"] < MIN_PLAYERS:
-        raise ValueError("Tournament must have at least 32 players")
+    if not isinstance(details.get("game"), str) or not details["game"].strip():
+        raise ValueError("Missing or invalid game")
+    if details["game"] != "OP":
+        raise OutOfScope("Tournament must be One Piece (OP)")
+    if type(details.get("players")) is not int or details["players"] < 0:
+        raise ValueError("Missing or invalid player count")
+    if details["players"] < MIN_PLAYERS:
+        raise OutOfScope(f"Tournament must have at least {MIN_PLAYERS} players")
     day = date.fromisoformat(details["date"][:10])
     if day < EARLIEST_DATE:
-        raise ValueError("Tournament must be dated 2024-09-01 or later")
+        raise OutOfScope(f"Tournament must be dated {EARLIEST_DATE} or later")
+    if not isinstance(details.get("phases"), list) or not details["phases"]:
+        raise ValueError("Missing or invalid tournament phases")
     phases = {}
     for phase in details["phases"]:
         number = phase["phase"]
         if type(number) is not int or number < 1 or number in phases:
             raise ValueError("Invalid or duplicate tournament phase")
+        if not isinstance(phase.get("type"), str) or not phase["type"].strip():
+            raise ValueError("Missing or invalid phase type")
         phases[number] = phase["type"]
     if "SWISS" not in phases.values():
-        raise ValueError("Tournament has no SWISS phase")
+        raise OutOfScope("Tournament has no SWISS phase")
     return day.isoformat(), phases
 
 

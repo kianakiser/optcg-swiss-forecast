@@ -11,7 +11,13 @@ from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view
 from optcg.training.evaluate import evaluate, select_model
 from optcg.training.model import fit_model
-from optcg.training.rotation import partitions, test_scores, weekly_protocol
+from optcg.training.rotation import partitions, read_protocol, test_scores, weekly_protocol
+
+
+def check_replay_start(base, start):
+    # The original model was selected using all of its validation matches.
+    if start < date.fromisoformat(base["validation_before"]):
+        raise ValueError(f"Replay tests must start on or after {base['validation_before']}")
 
 
 def windows(base, start, end):
@@ -22,6 +28,7 @@ def windows(base, start, end):
 
 
 def replay(frame, base, start, end, monthly_detail=None):
+    check_replay_start(base, start)
     frame = frame.sort_values(["date"] + KEYS).reset_index(drop=True)
     fixed = fit_model(frame.loc[frame.date < base["train_before"]])
     current = fixed
@@ -56,7 +63,7 @@ def replay(frame, base, start, end, monthly_detail=None):
 
 
 def main():
-    base = json.loads(Path("config/training_protocol.json").read_text())
+    base = read_protocol()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-date", type=date.fromisoformat, required=True)
     start = parser.parse_args().from_date
@@ -65,6 +72,7 @@ def main():
     end = today - timedelta(days=(today.weekday() - 1) % 7)
     if start.day != 1 or start >= end - timedelta(days=31):
         parser.error("Start on the first of a month at least 32 days before the cutoff")
+    check_replay_start(base, start)
     frame, source = read_feature_view(connect(), end.isoformat())
     detail = []
     rows = replay(frame, base, start, end, detail)

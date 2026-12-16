@@ -1,6 +1,7 @@
 import csv
 from copy import deepcopy
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,11 +9,12 @@ import pandas as pd
 import pytest
 
 from optcg.features import run
-from optcg.features.discover import completed_event_ids
+from optcg.features.discover import completed_records
 from optcg.features.ingest_one import build_rows
 from optcg.features.prepare import read_matches, write_features
 
 
+LISTING_URL = "https://play.limitlesstcg.com/tournaments/completed?game=OP"
 FIRST = "111111111111111111111111"
 SECOND = "222222222222222222222222"
 FETCHED = "2026-11-04T18:00:00+00:00"
@@ -51,10 +53,10 @@ def setup_run(tmp_path, monkeypatch, mode="backfill", publish=False):
     def candidates(*args):
         if mode != "daily":
             return [], []
-        response = run.fetch(run.COMPLETED)
-        return [{"id": event_id, "completion_url": run.COMPLETED}
-                for event_id in completed_event_ids(response.text)], [run.COMPLETED]
-    monkeypatch.setattr(run, "collect_candidates", candidates)
+        response = run.fetch(LISTING_URL)
+        return [{"id": event_id, "completion_url": LISTING_URL}
+                for event_id in completed_records(response.text)], [LISTING_URL]
+    monkeypatch.setattr(run, "completed_candidates", candidates)
     monkeypatch.setattr(run, "assess_candidate", lambda candidate:
                         ("pending", {"id": candidate["id"], "reason": "Unclear format"}, None))
     args = ["run.py", "--mode", mode, "--data-dir", str(data)]
@@ -178,7 +180,7 @@ def test_backfill_reuses_original_fetch_time_and_reruns_without_duplicate_rows(t
     assert rows[0]["source_fetched_at"] == FETCHED
 
 
-def test_daily_refreshes_approved_events_and_queues_new_candidates(tmp_path, monkeypatch):
+def test_daily_fetches_missing_approved_event_and_queues_new_candidates(tmp_path, monkeypatch):
     data = setup_run(tmp_path, monkeypatch, mode="daily")
     run.save_json(source(), data / "source_cache" / f"{FIRST}.json")
     refreshed = {**source(label=0), "fetched_at": "2026-11-04T19:00:00+00:00"}
@@ -349,7 +351,7 @@ def test_failed_refresh_preserves_history_and_previous_cache(tmp_path, monkeypat
     write_features(matches(previous), history)
     run.save_json(previous, cache)
     old_history, old_cache = history.read_bytes(), cache.read_bytes()
-    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--refresh"])
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--refresh"])
     monkeypatch.setattr(run, "fetch_event", lambda _: source(tables=1))
     with pytest.raises(ValueError, match="lost previously stored"):
         run.main()
@@ -409,8 +411,8 @@ def test_older_remote_copy_cannot_hide_matches_already_saved_locally(tmp_path, m
     history = data / "history.csv"
     write_features(matches(source(tables=2)), history)
     original = history.read_bytes()
-    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--refresh"])
-    run.save_json(source(tables=1), data / "source_cache" / f"{FIRST}.json")
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--refresh"])
+    monkeypatch.setattr(run, "fetch_event", lambda event_id: source(event_id, tables=1))
     fake_project(monkeypatch, pd.DataFrame(matches(source(tables=1))))
     with pytest.raises(ValueError, match="lost previously stored"):
         run.main()
@@ -452,7 +454,7 @@ def test_failed_json_write_preserves_previous_file(tmp_path):
 def test_automatic_admission_grows_history_and_reuses_it_on_the_next_job(tmp_path, monkeypatch):
     data = setup_run(tmp_path, monkeypatch)
     run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
-    monkeypatch.setattr(run, 'collect_candidates', lambda *args:
+    monkeypatch.setattr(run, 'completed_candidates', lambda *args:
                         ([{'id': SECOND, 'completion_url': 'completed/month'}], ['completed/month']))
     monkeypatch.setattr(run, 'assess_candidate', lambda item: ('approved', approval(SECOND), source(SECOND)['details']))
     calls = []
@@ -475,7 +477,7 @@ def test_fresh_job_recovers_approved_state_and_history_without_refetching(tmp_pa
     project, uploads, published = fake_project(monkeypatch, frame, resources={
         'Resources/optcg_ingestion_state_20261130T120000_1234abcd.json': state,
     })
-    monkeypatch.setattr(run, 'collect_candidates', lambda *args: ([], []))
+    monkeypatch.setattr(run, 'completed_candidates', lambda *args: ([], []))
     monkeypatch.setattr(run, 'fetch_event', lambda *args, **kwargs: pytest.fail('Stored events should not be downloaded again'))
     run.main()
     assert len(read_matches([data / 'history.csv'])) == 2
@@ -502,7 +504,7 @@ def test_bad_new_event_stays_pending_while_a_valid_event_is_added(tmp_path, monk
     data = setup_run(tmp_path, monkeypatch)
     run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
     third = '3' * 24
-    monkeypatch.setattr(run, 'collect_candidates', lambda *args:
+    monkeypatch.setattr(run, 'completed_candidates', lambda *args:
                         ([{'id': SECOND}, {'id': third}], []))
     monkeypatch.setattr(run, 'assess_candidate', lambda item:
                         ('approved', approval(item['id']), source(item['id'])['details']))
@@ -552,7 +554,7 @@ def test_legacy_queue_cannot_undo_current_admission_decisions(tmp_path, monkeypa
         "Resources/optcg_pending_events_20261103T180000_1234abcd.json":
             [{"id": SECOND}, {"id": excluded}, {"id": undecided}],
     })
-    monkeypatch.setattr(run, "collect_candidates", lambda *args: ([{"id": SECOND}], []))
+    monkeypatch.setattr(run, "completed_candidates", lambda *args: ([{"id": SECOND}], []))
     monkeypatch.setattr(run, "assess_candidate", lambda *args: pytest.fail("Existing review should be retained"))
     run.main()
     pending = json.loads((data / "pending_events.json").read_text())
@@ -585,10 +587,50 @@ def test_throttled_fetch(monkeypatch, headers, wait, status):
 
 
 def test_daily_queue_keeps_old_deferred_events_only():
-    old = {"id": FIRST, "date": "2025-08-01", "completion_url": run.COMPLETED,
+    old = {"id": FIRST, "date": "2025-08-01", "completion_url": LISTING_URL,
            "reason": "Waiting for next bounded ingestion run"}
     pending = {FIRST: old, SECOND: dict(old, id=SECOND, requires_review=True)}
     assert run.ordered_candidates([], pending, "daily") == [old]
     assert run.ordered_candidates([], pending, "backfill") == []
     fresh = dict(old, players=45)
     assert run.ordered_candidates([fresh], pending, "daily") == [fresh]
+
+
+def test_backfill_refresh_replaces_a_cached_result(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch)
+    run.save_json(source(label=1), data / "source_cache" / f"{FIRST}.json")
+    run.main()
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--refresh"])
+    monkeypatch.setattr(run, "fetch_event", lambda event_id: source(event_id, label=0))
+    run.main()
+    assert [row["label"] for row in read_matches([data / "history.csv"])] == [0]
+
+
+@pytest.mark.parametrize("mode,start", [("daily", "2025-12-01"), ("backfill", "2024-09-01")])
+def test_snapshot_records_actual_search_window_across_new_year(tmp_path, monkeypatch, mode, start):
+    data = setup_run(tmp_path, monkeypatch, mode=mode)
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--end-date", "2026-01-02"])
+    monkeypatch.setattr(run, "fetch_event", lambda event_id: source(event_id))
+    calls = []
+
+    def discover(fetch, first, last):
+        calls.append((str(first), str(last)))
+        return [], []
+
+    monkeypatch.setattr(run, "completed_candidates", discover)
+    run.main()
+    snapshot = json.loads(next((data / "snapshots").glob("*.json")).read_text())
+    assert calls == [(start, "2026-01-02")]
+    assert snapshot["discovery"] == {"pages": [], "start": start, "end": "2026-01-02"}
+
+
+def test_only_known_small_events_skip_the_detail_check(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, mode="daily")
+    monkeypatch.setattr(run, "fetch_event", lambda event_id: source(event_id))
+    small = {"id": SECOND, "players": "31", "completion_url": LISTING_URL}
+    unknown = {**small, "id": "3" * 24, "players": "unknown"}
+    monkeypatch.setattr(run, "completed_candidates", lambda *args: ([small, unknown], []))
+    run.main()
+    state = json.loads((data / "ingestion_state.json").read_text())
+    assert [entry["id"] for entry in state["excluded"]] == [SECOND]
+    assert [entry["id"] for entry in state["pending"]] == [unknown["id"]]

@@ -25,5 +25,8 @@ __pycache__/
 # Jupyter editor copies and experiment output
 .ipynb_checkpoints/
 wandb/
+/replay.csv
+/replay_months.csv
+/source.json
 
 *.egg-info/
