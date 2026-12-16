@@ -66,3 +66,19 @@ def test_both_schedules_score_the_same_matches():
     assert scores.groupby("cadence").matches.sum().to_dict() == {"monthly": 20, "weekly": 20}
     assert {"boosted_without_recent_pair", "boosted", "constant", "leader", "pair"} <= set(scores)
     assert scores["constant"].eq(0.25).all()
+
+
+def test_replay_matches_calendar_months_even_if_weeks_cross_boundaries():
+    # The first test week begins on 30 June. Only July games count.
+    dates = ["2026-02-01", "2026-06-24", "2026-06-30", "2026-07-01", "2026-07-08",
+             "2026-07-15", "2026-07-22", "2026-07-29", "2026-08-02"]
+    rows = [dict(tournament_id=day, date=day, phase=1, round=1, table=i+1,
+                 leader_1="A", leader_2="B", label=i%2) for day in dates for i in range(10)]
+    frame = prepare_frame(rows).assign(source_fetched_at="2026-12-16")
+    detail = []
+    scores = replay(frame, BASE, date(2026, 7, 1), date(2026, 8, 4), detail)
+    assert scores.iloc[0]["test_start"] == "2026-07-01"
+    assert scores.iloc[0]["validation_end"] == "2026-06-29"
+    assert scores.groupby("cadence").matches.sum().to_dict() == {"monthly": 60, "weekly": 60}
+    for _, part in pd.DataFrame(detail).groupby("cadence"):
+        assert part.groupby("month").matches.sum().to_dict() == {"2026-07": 50, "2026-08": 10}
