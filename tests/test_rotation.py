@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from optcg.features.store import prepare_frame
-from optcg.training.replay import windows
+from optcg.training.replay import replay, windows
 from optcg.training.rotation import partitions, weekly_protocol
 from optcg.training.run import train_run
 
@@ -55,3 +55,14 @@ def test_replay_covers_full_weeks_and_marks_partial_month_by_cutoff():
         for prev, cur in zip(series, series[1:]):
             assert prev["final_test_end_exclusive"] == cur["final_test_start"]
             assert prev["validation_before"] == cur["train_before"]
+
+
+def test_both_schedules_score_the_same_matches():
+    dates = ["2026-02-01", "2026-08-10", "2026-08-27", "2026-09-02", "2026-09-11"]
+    rows = [dict(tournament_id=day, date=day, phase=1, round=1, table=i+1,
+                 leader_1="A", leader_2="B", label=i % 2) for day in dates for i in range(10)]
+    frame = prepare_frame(rows).assign(source_fetched_at="2026-12-16")
+    scores = replay(frame, BASE, date(2026, 9, 1), date(2026, 9, 15))
+    assert scores.groupby("cadence").matches.sum().to_dict() == {"monthly": 20, "weekly": 20}
+    assert {"boosted_without_recent_pair", "boosted", "constant", "leader", "pair"} <= set(scores)
+    assert scores["constant"].eq(0.25).all()

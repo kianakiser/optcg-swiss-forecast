@@ -9,8 +9,8 @@ import pandas as pd
 
 from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view
-from optcg.training.evaluate import score_models, select_model
-from optcg.training.model import MatchupModel, fit_model
+from optcg.training.evaluate import evaluate, select_model
+from optcg.training.model import fit_model
 from optcg.training.rotation import partitions, test_scores, weekly_protocol
 
 
@@ -36,9 +36,7 @@ def replay(frame, base, start, end):
         if protocol["train_before"] < base["train_before"]:
             raise ValueError("Validation must follow the reference model’s training period")
         train, validation, test = partitions(frame, protocol)
-        methods = {name: MatchupModel(name) for name in ("constant", "leader", "pair")}
-        methods.update(incumbent=current[cadence], boosted=fit_model(train))
-        metrics, _, _ = score_models(methods, validation)
+        methods, metrics, _, _ = evaluate(train, validation, current[cadence])
         chosen, decision = select_model(metrics, protocol["practical_gain_over_leader"])
         current[cadence] = methods[chosen]
         scores = test_scores({**methods, "fixed": fixed}, chosen, test)

@@ -37,6 +37,5 @@ def partitions(frame: pd.DataFrame, protocol: dict):
 
 def test_scores(models, chosen, test):
     """Score only after selection. These results never decide promotion."""
-    checks = {k: v for k, v in models.items() if k != "boosted_without_recent_pair"}
-    scores, _, _ = score_models(checks, test)
+    scores, _, _ = score_models(models, test)
     return {**scores, "selected": scores[chosen]}
