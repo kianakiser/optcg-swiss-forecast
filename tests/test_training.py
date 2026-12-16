@@ -97,3 +97,18 @@ def test_player_coverage_counts_one_person_once_per_leader(tmp_path):
     result = distinct_players(rows, tmp_path).set_index("leader")
     assert result.loc["A"].to_dict() == {"match_appearances": 2, "distinct_player_ids": 1}
     assert result.loc["B"].to_dict() == {"match_appearances": 2, "distinct_player_ids": 2}
+
+
+@pytest.mark.parametrize("reference", ["leader", "incumbent"])
+@pytest.mark.parametrize("candidate, expected", [
+    (0.2402999999, "boosted"),
+    (0.2403, "boosted"),
+    (0.2403000001, "incumbent"),
+])
+def test_selection_includes_exact_decimal_margin(reference, candidate, expected):
+    from optcg.training.evaluate import select_model
+
+    scores = {name: {"brier": 0.25} for name in ("constant", "leader", "pair", "incumbent")}
+    scores[reference]["brier"] = 0.2428
+    scores["boosted"] = {"brier": candidate}
+    assert select_model(scores, 0.0025)[0] == expected

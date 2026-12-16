@@ -1,5 +1,7 @@
 """Compare every rule on the same untouched physical validation matches."""
 
+from decimal import Decimal
+
 import pandas as pd
 
 from optcg.features.store import KEYS
@@ -44,11 +46,13 @@ def score_models(models: dict[str, MatchupModel], matches: pd.DataFrame) -> tupl
 
 
 def select_model(metrics: dict, margin: float) -> tuple[str, str]:
-    scores = {name: result["brier"] for name, result in metrics.items()}
+    # Compare the recorded decimal scores so an exact gain of 0.0025 qualifies.
+    threshold = Decimal(str(margin))
+    scores = {name: Decimal(str(result["brier"])) for name, result in metrics.items()}
     baseline = min(("constant", "leader", "pair"), key=scores.__getitem__)
-    qualifies = scores["leader"] - scores["boosted"] >= margin and scores["boosted"] < scores[baseline]
+    qualifies = scores["leader"] - scores["boosted"] >= threshold and scores["boosted"] < scores[baseline]
     if "incumbent" in scores:
-        if qualifies and scores["incumbent"] - scores["boosted"] >= margin:
+        if qualifies and scores["incumbent"] - scores["boosted"] >= threshold:
             return "boosted", "replace_incumbent"
         return "incumbent", "retain_incumbent"
     if qualifies:
