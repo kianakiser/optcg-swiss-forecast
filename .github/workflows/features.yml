@@ -43,4 +43,4 @@ jobs:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           PIPELINE_MODE: ${{ inputs.mode || 'daily' }}
           BATCH_SIZE: ${{ inputs.batch_size || '10' }}
-        run: uv run --locked --no-dev python -m optcg.features.run --mode "$PIPELINE_MODE" --max-new-events "$BATCH_SIZE" --publish
+        run: uv run --no-sync python -m optcg.features.run --mode "$PIPELINE_MODE" --max-new-events "$BATCH_SIZE" --publish

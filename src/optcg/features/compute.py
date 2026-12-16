@@ -1,18 +1,18 @@
-"""Calculate features from earlier tournament dates.
+"""Use eligible matches from earlier dates. Publication times remain unverified."""
 
-Input rows must already meet the project's tournament and match eligibility rules.
-Event dates alone do not establish when results became public. An archived replay
-using this calculation remains preliminary until availability is checked.
-"""
-
+import json
 from collections import Counter, deque
 from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 from itertools import groupby
+from pathlib import Path
 
-
-PAIR_WEIGHT = 64
-MIN_PAIR_MATCHES = 5
+PROTOCOL = Path(__file__).resolve().parents[3] / "config/training_protocol.json"
+if not PROTOCOL.is_file():
+    PROTOCOL = Path("config/training_protocol.json")
+_SETTINGS = json.loads(PROTOCOL.read_text())
+PAIR_WEIGHT = _SETTINGS["pair_weight"]
+MIN_PAIR_MATCHES = _SETTINGS["minimum_pair_matches"]
 RECENT_DAYS = 28
 
 
