@@ -58,7 +58,7 @@ class MatchupModel:
         if self.kind == "leader":
             probability = ((frame["leader_1_win_rate"] + 1 - frame["leader_2_win_rate"]) / 2).to_numpy()
         elif self.kind == "pair":
-            probability = frame["matchup_win_rate"].to_numpy(dtype=float)
+            probability = frame["matchup_win_rate"].to_numpy(dtype=float, copy=True)
         elif self.kind == "constant":
             probability = np.full(len(frame), 0.5)
         elif self.kind == "gradient_boosting" and self.estimator is not None:
