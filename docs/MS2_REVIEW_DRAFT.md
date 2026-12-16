@@ -28,7 +28,7 @@ Status: **Changed**. When two Leaders have played each other fewer than five tim
 Status: **Partly**. If the lookup gives A 60%, reversing the names gives B 40%. The same Leader card on both sides gets 50%. I’ll repeat the check once I have a trained model. I also couldn’t verify from the archive which player ranked higher before each round. See tests/test_features.py.
 
 4. **A4 · Clarify the API terms and plan for restricted access**  
-Status: **Partly**. In the Limitless tournament platform’s support channel, I asked about one daily check. The reply confirmed the request rate was acceptable. If limits tighten, I can request data less often. If access stops, I would only be able to reuse downloads I’m allowed to keep. Storage and credit are still open questions. See docs/API_ACCESS_DRAFT.md.
+Status: **Partly**. Limitless confirmed that the proposed daily request rate was acceptable. If limits tighten, I can check less often. If access stops, I can only reuse downloads I’m allowed to keep. Storage and attribution rules remain unconfirmed.
 
 5. **E2 and part of E1 · Explain the tool choices and what players will open**  
 Status: **Changed**. In my planned design, players open a web page, choose two Leaders and see the estimated win chance, how many matches it’s based on and when the data was last updated. FastAPI will supply the numbers behind that page. Hopsworks stores one feature table for training and prediction. I plan to use W&B to compare training runs and track model versions because I already know it from the NLP module. The page and training come later. See docs/FEATURE_WALKTHROUGH.md.
