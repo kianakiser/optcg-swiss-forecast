@@ -44,21 +44,27 @@ def read_incumbent(directory: Path, initial: bool) -> tuple[MatchupModel | None,
 
 
 def track(directory: Path, report: dict) -> dict:
+    weekly = "test_scores" in report
+    prefix = "weekly-matchup" if weekly else "ms3-matchup"
     with wandb.init(entity=ENTITY, project=PROJECT, job_type="train",
-                    name=directory.name, config={key: report[key] for key in ("protocol", "source", "source_commit")},
+                    name=("Weekly " if weekly else "") + directory.name, config={key: report[key] for key in ("protocol", "source", "source_commit")},
                     mode="online", settings=wandb.Settings(disable_git=True, save_code=False)) as run:
         scores = {f"validation/{model}/{name}": value
                   for model, metrics in report["scores"].items() for name, value in metrics.items()}
+        if weekly:
+            scores.update({f"test/{name}/brier": metrics["brier"]
+                           for name, metrics in report["test_scores"].items()})
+            run.log(scores)
         run.summary.update({**scores, "selection": report["selection"],
                             "chosen_model": report["chosen_model"], "snapshot_sha256": report["snapshot_sha256"]})
-        dataset = wandb.Artifact("ms3-matchup-benchmark", type="dataset",
+        dataset = wandb.Artifact(f"{prefix}-benchmark", type="dataset",
                                  metadata={"sha256": report["snapshot_sha256"], "source": report["source"]})
         for name in ("dataset.csv", "events.csv", "protocol.json"):
             dataset.add_file(str(directory / name))
         dataset = run.log_artifact(dataset).wait()
 
         chosen = report["chosen_model"]
-        evidence = wandb.Artifact("ms3-matchup-evaluation", type="evaluation",
+        evidence = wandb.Artifact(f"{prefix}-evaluation", type="evaluation",
                                   metadata={"dataset": dataset.qualified_name})
         for name in ("metrics.json", "predictions.csv", "per_event.csv"):
             evidence.add_file(str(directory / name))

@@ -39,7 +39,25 @@ docker run --rm --platform linux/amd64 optcg-features --help
 ## Cloud jobs
 
 - [Daily features](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/features.yml) runs at 21:17 UTC. Run **backfill** manually to resume older months in batches. GitHub supplies the Hopsworks secret.
-- [Matchup training](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml) runs Thursdays at 06:43 UTC. Choose **prepare** for a feature-view read or **train** for tracked training and registry comparison. GitHub supplies the Hopsworks and W&B secrets. The benchmark dates are fixed in [the training protocol](config/training_protocol.json).
+- [Matchup training](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml) runs Thursdays at 06:43 UTC. Choose **prepare** for a feature-view read or **train** for tracked training and registry comparison. GitHub supplies the Hopsworks and W&B secrets. The scheduled and manual training jobs move the dates weekly. The [submitted MS3 benchmark](config/training_protocol.json) stays available via the default local command.
+
+## Weekly rotation after MS3
+
+On Thursday the [weekly job](src/optcg/training/rotation.py) uses the last two
+Tuesday–Monday weeks. The earlier week chooses the model. The later week checks
+it after selection. All older games train a new model from scratch. For example,
+on 17 December, training ends on 30 November, validation covers 1–7 December
+and testing covers 8–14 December. Two days allow for late results, though
+tournament dates cannot prove when the results appeared online. Earlier test
+matches can enter later training. The [replacement rule](src/optcg/training/evaluate.py)
+stays the same. A missing period stops training before registration.
+
+To check historical results, choose **replay** under Matchup training and enter
+the first day of a month in **replay_from**. The [replay](src/optcg/training/replay.py)
+compares weekly and monthly schedules from a rebuilt pre-April reference model.
+It writes a separate W&B report using a single current snapshot, without changing
+the registry. These are retrospective estimates. The last month may be partial.
+The MS3 submission and its one-time test refer to the earlier fixed protocol.
 
 ## Project evidence
 

@@ -1,0 +1,57 @@
+from datetime import date
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from optcg.features.store import prepare_frame
+from optcg.training.replay import windows
+from optcg.training.rotation import partitions, weekly_protocol
+from optcg.training.run import train_run
+
+
+BASE = json.loads(Path("config/training_protocol.json").read_text())
+
+
+def test_thursday_dates_move_and_ignore_delays():
+    plan = weekly_protocol(BASE, date(2026, 12, 17))
+    assert plan["train_before"] == "2026-12-01"
+    assert plan["validation_before"] == "2026-12-08"
+    assert plan["final_test_end_exclusive"] == "2026-12-15"
+    assert weekly_protocol(BASE, date(2026, 12, 18)) == plan
+    assert weekly_protocol(BASE, date(2026, 12, 24))["train_before"] == "2026-12-08"
+    assert weekly_protocol(BASE, date(2027, 1, 7))["final_test_end_exclusive"] == "2027-01-05"
+    assert BASE["train_before"] == "2026-04-01"
+
+
+def test_weekly_selection_cannot_use_test_winners(tmp_path):
+    protocol = weekly_protocol(BASE, date(2026, 12, 17))
+    rows = [dict(tournament_id=day, date=day, phase=1, round=1, table=i+1,
+                 leader_1="A", leader_2="B", label=i%2)
+            for day in ("2026-11-30", "2026-12-01", "2026-12-07", "2026-12-08", "2026-12-14")
+            for i in range(40)]
+    frame = prepare_frame(rows).assign(source_fetched_at="2026-12-16")
+    train, val, test = partitions(frame, protocol)
+    assert (len(train), len(val), len(test)) == (40, 80, 80)
+    with pytest.raises(ValueError, match="test period"):
+        partitions(pd.concat([train, val]), protocol)
+    first = train_run(frame, {}, protocol, tmp_path, False, False)
+    frame.loc[frame.date >= "2026-12-08", "label"] = 1
+    second = train_run(frame, {}, protocol, tmp_path, False, False)
+    assert first["scores"] == second["scores"]
+    assert first["chosen_model"] == second["chosen_model"]
+    assert first["test_scores"]["selected"] == first["test_scores"][first["chosen_model"]]
+
+
+def test_replay_covers_full_weeks_and_marks_partial_month_by_cutoff():
+    plans = list(windows(BASE, date(2026, 9, 1), date(2026, 12, 15)))
+    weeks = [p for kind, p in plans if kind == "weekly"]
+    months = [p for kind, p in plans if kind == "monthly"]
+    assert len(weeks) == 15 and len(months) == 4
+    for series in (weeks, months):
+        assert series[0]["final_test_start"] == "2026-09-01"
+        assert series[-1]["final_test_end_exclusive"] == "2026-12-15"
+        for prev, cur in zip(series, series[1:]):
+            assert prev["final_test_end_exclusive"] == cur["final_test_start"]
+            assert prev["validation_before"] == cur["train_before"]

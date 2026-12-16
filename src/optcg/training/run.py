@@ -1,4 +1,4 @@
-"""Prepare or train the fixed MS3 matchup benchmark."""
+"""Prepare or train the MS3 benchmark or a rotating weekly model."""
 
 import argparse
 from datetime import datetime, timezone
@@ -15,6 +15,7 @@ from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view, split_by_date, validate_frame
 from optcg.training.evaluate import evaluate, select_model
 from optcg.training.model import MODEL_SETTINGS
+from optcg.training.rotation import partitions, test_scores, weekly_protocol
 from optcg.training.tracking import read_incumbent, track
 
 
@@ -35,10 +36,14 @@ def save_json(path: Path, value: dict) -> None:
 def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
               tracking: bool, initial: bool) -> dict:
     frame = frame.sort_values(["date"] + KEYS).reset_index(drop=True)
-    train, validation = split_by_date(frame, protocol["train_before"], protocol["validation_before"])
-    expected_months = pd.period_range(protocol["train_before"], periods=3, freq="M").astype(str)
-    if set(expected_months) != set(validation["date"].str[:7]):
-        raise ValueError("The benchmark requires matches in each of the three validation months")
+    weekly = protocol.get("rotation") == "weekly"
+    if weekly:
+        train, validation, test = partitions(frame, protocol)
+    else:
+        train, validation = split_by_date(frame, protocol["train_before"], protocol["validation_before"])
+        expected_months = pd.period_range(protocol["train_before"], periods=3, freq="M").astype(str)
+        if set(expected_months) != set(validation["date"].str[:7]):
+            raise ValueError("The benchmark requires matches in each of the three validation months")
 
     run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
     directory = output / run_id
@@ -69,6 +74,9 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
               "incumbent": incumbent_version, "final_test_scored": False,
               "recent_pair_brier_gain": scores["boosted_without_recent_pair"]["brier"] - scores["boosted"]["brier"],
               "leader_brier_gain": scores["leader"]["brier"] - scores["boosted"]["brier"]}
+    if weekly:
+        report["test"] = coverage(test)
+        report["test_scores"] = test_scores(models, chosen, test)
     save_json(directory / "metrics.json", report)
     print(f"Local run files: {directory}", flush=True)
     print(json.dumps(report, sort_keys=True), flush=True)
@@ -81,6 +89,7 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--weekly", action="store_true", help="Rotate training, validation and test dates")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--csv", type=Path, help="Use a local feature snapshot instead of Hopsworks")
     parser.add_argument("--output", type=Path, default=Path("models/ms3"))
@@ -91,6 +100,9 @@ def main() -> None:
     cutoff = protocol["validation_before"]
     if protocol["final_test_scored"] or cutoff != protocol["final_test_start"] or protocol["settings"] != MODEL_SETTINGS:
         raise ValueError("Benchmark settings conflict with the frozen training protocol")
+    if args.weekly:
+        protocol = weekly_protocol(protocol, datetime.now(timezone.utc).date())
+        cutoff = protocol["final_test_end_exclusive"]
     if args.initial_registration and (not args.track or args.prepare_only):
         parser.error("--initial-registration requires tracked training")
     if args.csv:
@@ -100,6 +112,8 @@ def main() -> None:
     else:
         frame, source = read_feature_view(connect(), cutoff)
     if args.prepare_only:
+        if args.weekly:
+            partitions(frame, protocol)
         print(json.dumps({**coverage(frame), "source": source, "model_fitted": False,
                           "final_test_scored": False}, sort_keys=True))
         return

@@ -5,14 +5,17 @@ on:
     inputs:
       mode:
         type: choice
-        options: [prepare, train]
+        options: [prepare, train, replay]
         default: prepare
+      replay_from:
+        description: First test month for a historical replay (YYYY-MM-01)
+        type: string
       initial_registration:
         type: boolean
         default: false
         description: Allow the first registry version
   schedule:
-    # Weekly benchmark retraining, Thursday at 06:43 UTC.
+    # Weekly retraining with moving dates, Thursday at 06:43 UTC.
     - cron: "43 6 * * 4"
 
 permissions:
@@ -40,7 +43,7 @@ jobs:
         if: inputs.mode == 'prepare'
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
-        run: uv run --locked --no-dev python -m optcg.training.run --prepare-only
+        run: uv run --locked --no-dev python -m optcg.training.run --weekly --prepare-only
       - name: Train, compare and register model versions
         if: github.event_name == 'schedule' || inputs.mode == 'train'
         env:
@@ -48,8 +51,20 @@ jobs:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
           INITIAL_REGISTRATION: ${{ inputs.initial_registration }}
         run: |
-          args=(--track)
+          args=(--weekly --track)
           if [[ "$INITIAL_REGISTRATION" == "true" ]]; then
             args+=(--initial-registration)
           fi
           uv run --locked --no-dev python -m optcg.training.run "${args[@]}"
+
+      - name: Replay past weeks and months without publishing models
+        if: inputs.mode == 'replay'
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          START: ${{ inputs.replay_from }}
+        run: uv run --locked --no-dev python -m optcg.training.replay --from-date "$START"
+      - name: Log the retrospective comparison in W&B
+        if: inputs.mode == 'replay'
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        run: uv run --locked --no-dev --with wandb-workspaces==0.4.14 python scripts/replay_report.py
