@@ -1,14 +1,16 @@
 # MS3 training benchmark
 
+This page records the fixed comparison submitted for MS3. The [current weekly job](../README.md#weekly-training-and-replay) moves the dates. Both use the same selection rule.
+
 The label is 1 when the first listed player wins. Brier score is the average of
 `(predicted_probability - label)²` on physical matches. Lower is better. The
-50% rule scores 0.25 on every match. All five rules score the same validation
+50% rule scores 0.25 on every match. All five methods score the same validation
 rows. The pair reference keeps weight 64 and waits for five direct meetings;
 after five, the direct record gets 5/69 of the combined estimate.
 
-## Fixed protocol
+## Model selection
 
-- Fit on dates before 1 April 2026. Compare on 1 April to 30 June 2026.
+- [Fit the model](../src/optcg/training/model.py) on dates before 1 April 2026. Compare on 1 April to 30 June 2026.
 - Reserve 1 July to 30 September 2026 for a one-time final test after model selection.
 - Use earlier dates only in historical rates. Each date is processed as a group.
   Replay by tournament date is preliminary because historical result
@@ -21,7 +23,8 @@ after five, the direct record gets 5/69 of the combined estimate.
 - Compare 50%, the cumulative Leader rule, the fixed cumulative pair rule,
   boosting with the two recent-pair columns and boosting without those columns.
   The latter keeps the exact code/settings and other inputs.
-- Register the candidate as `candidate`. Select boosting for `best` only when
+- [Select the model](../src/optcg/training/evaluate.py) using validation Brier scores.
+  [Register](../src/optcg/training/tracking.py) the candidate as `candidate`. Select boosting for `best` only when
   it beats all three fixed rules and gains at least 0.0025 over the Leader rule.
   For the first run, the strongest baseline becomes `best` if boosting misses
   that threshold. Subsequent runs load `best`, evaluate it on the new run's
@@ -29,7 +32,7 @@ after five, the direct record gets 5/69 of the combined estimate.
   gains at least 0.0025 over it. Inference should use `best`, since the
   registry assigns `latest` independently when a version is linked.
 
-## Repeat a run
+## Repeat the fixed comparison
 
 ```sh
 uv sync --locked
@@ -41,9 +44,9 @@ By default the CLI reads Hopsworks feature view `matchup_training` v1, backed by
 `match_features` v1. Its training dataset ends before 1 July. Local snapshots
 are clipped to that same cutoff. Training requires at least one event in each
 validation month. Rows, labels, duplicate keys and the protocol are checked
-before fitting. The GitHub job uses the same CLI with `--track`. Initial
+before fitting. The current GitHub job adds `--weekly --track`. Initial
 registration is a manual workflow choice and requires an empty collection.
-The schedule uses the normal incumbent comparison.
+The scheduled run compares the new model with the registered version marked `best`.
 
 Each run writes a fresh private directory with `dataset.csv`, its SHA-256,
 `events.csv` with the exact event IDs/splits/counts, protocol, source commit
@@ -82,7 +85,7 @@ dataset v3. The 27,171 rows include 21,962 training matches (106 events,
 | Boosting without recent-pair features | 0.243286 | 0.242575 |
 | Boosting with recent-pair features | **0.243001** | **0.242259** |
 
-The booster gains 0.005695 over the Leader rule and 0.000730 over the pair
+The full model qualified for initial registration. It gained 0.005695 over the Leader rule and 0.000730 over the pair
 rule. The recent-pair ablation gain is 0.000286 overall and 0.000316 on
 non-mirrors. These are small sample-specific gains for the recent inputs.
 Per-event validation files are available in the evaluation artifact. The later
@@ -103,7 +106,7 @@ five scores. It loaded `optcg-boosted:v0`, measured an exact validation tie,
 left `best` on v0 and linked `optcg-boosted:v1` as `candidate`.
 [W&B rerun](https://forge.coreweave.com/wandb/kiana-kiser-hochschule-luzern/optcg-swiss-forecast/runs/v02i2sgj).
 
-The [automatic trigger](../.github/workflows/training.yml) is Thursday at
+The [training schedule](../.github/workflows/training.yml) was set for Thursday at
 06:43 UTC (07:43 Zurich on 3 December). Both successful training runs were
 manually dispatched. At 16:36 Zurich on 3 December, the [training run
 history](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml)

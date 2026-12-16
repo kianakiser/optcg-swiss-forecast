@@ -57,7 +57,7 @@ jobs:
           fi
           uv run --locked --no-dev python -m optcg.training.run "${args[@]}"
 
-      - name: Replay past weeks and months without publishing models
+      - name: Replay weekly training without publishing models
         if: inputs.mode == 'replay'
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}

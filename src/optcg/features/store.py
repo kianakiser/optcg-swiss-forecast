@@ -1,8 +1,8 @@
-"""Try feature storage with checked tournament CSVs, then compare the saved rows.
+"""Write feature rows to Hopsworks and compare them with the saved values.
 
-This small example goes into match_features_smoke, separate from future training
-data. Supply all input history together. Historical result availability is still
-unverified, even when a tournament is confirmed as completed today.
+The daily pipeline passes match_features as the target group. The standalone
+CSV check defaults to match_features_smoke. Supply all input history together.
+Tournament dates alone cannot establish when results were published.
 """
 
 import argparse

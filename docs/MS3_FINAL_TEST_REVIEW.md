@@ -22,11 +22,11 @@ July–September. Historical availability of results could differ from the
 recorded event dates. Match results and repeated players can be related within
 a tournament, so the match count alone does not establish confidence.
 
-## What the approval covered
+## Coverage and reproducibility
 
 1. The exact July–September event IDs, dates, and counts from the selected
    export, and the reason for each known eligible event that is still missing.
-   The latest backfill log reports 12 unresolved entries across all dates.
+   The MS3 backfill log reported 12 unresolved entries across all dates.
    Five require a human review. The log does not establish which ones are in
    the test period. A few events in each month do not prove complete coverage.
 2. The manifest checksum, both model file checksums, the W&B v0 artifact digest,
@@ -41,8 +41,7 @@ Keep the inputs and outputs under an ignored folder such as
 `models/final_test/`. Export only the test dates from the existing Hopsworks
 `match_features` v1 table. Record the export time and source or snapshot
 version. Keep the resulting CSV fixed. Later feature-store writes can continue
-because this test reads from the saved file. The file is private and may
-contain labels, so leave it closed in JupyterLab.
+because this test reads from the saved file. Keep the labelled file private and separate from model selection.
 
 Download `model.joblib` from the exact `optcg-boosted:v0` artifact and
 `dataset.csv` from `ms3-matchup-benchmark:v0` in the
@@ -51,7 +50,7 @@ Rename the local development file `development.csv` and leave the model file as
 `model.joblib`. Use only the artifact from this project's trusted run.
 Use Python 3.12, as in GitHub Actions, with the locked dependencies.
 
-From the assessed repo folder in the JupyterLab Terminal, with private project access:
+Run these commands from the repository root with private project access.
 
 ```sh
 mkdir -p models/final_test
@@ -78,9 +77,8 @@ archive. `prepare` reads only dates and match keys and calculates file
 checksums. The resulting `review.json` lists events and counts. It can be
 opened in JupyterLab without showing answers or predictions.
 
-The approved local `score` run passed the reviewed checksum via
+The local `score` run passed the reviewed checksum via
 `--approved-manifest-sha256`. It checked the inputs again and wrote the private
 `metrics.json`, `per_event.csv` and `predictions.csv` under `result/`.
 The scoring command can only create a new result folder. The aggregate JSON
-above is an exact copy of `metrics.json`. The archived protocol records the
-choices approved before the run. I ran the frozen evaluation once.
+above is an exact copy of `metrics.json`. The archived protocol records the choices made before scoring.
