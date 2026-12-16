@@ -71,7 +71,7 @@ def fetch(url: str) -> requests.Response:
         print("Waiting for the source's reported rate-limit reset", flush=True)
     while time.monotonic() < next_request_at:
         time.sleep(max(0, min(5, next_request_at - time.monotonic())))
-    response = requests.get(url, timeout=30)
+    response = get_with_rate_limit_retry(url)
     response.raise_for_status()
     rate = response.headers.get("ratelimit", "")
     remaining = re.search(r"(?:^|;)\s*r=(\d+)", rate)
@@ -297,7 +297,7 @@ def main() -> None:
     pending = {item["id"]: item for item in previous + state["pending"]
                if item["id"] not in ids and item["id"] not in excluded}
     count = 0
-    for candidate in sorted(candidates, key=lambda item: (item.get("date", ""), item["id"])):
+    for candidate in ordered_candidates(candidates, pending, args.mode):
         event_id = candidate["id"]
         if event_id in ids or event_id in excluded:
             continue
@@ -377,6 +377,34 @@ def main() -> None:
     write_features(history, history_path)
     write_features(frame.to_dict("records"), data / "features" / "latest.csv")
     print(f"Saved {len(frame)} feature rows. Historical publication times remain unverified.", flush=True)
+
+
+def get_with_rate_limit_retry(url: str) -> requests.Response:
+    """Retry a throttled download once, only with a short server-provided delay."""
+    response = requests.get(url, timeout=30)
+    if getattr(response, "status_code", None) != 429:
+        return response
+    delay = response.headers.get("Retry-After")
+    if delay is None:
+        reset = re.search(r"(?:^|;)\s*t=(\d+)", response.headers.get("ratelimit", ""))
+        delay = reset[1] if reset else ""
+    if not re.fullmatch(r"[0-9]{1,3}", delay) or int(delay) > 300:
+        return response
+    wait = int(delay) + 1
+    print(f"Rate limited. Retrying once in {wait} seconds.", flush=True)
+    time.sleep(wait)
+    return requests.get(url, timeout=30)
+
+
+def ordered_candidates(candidates, pending, mode):
+    """Carry deferred events past the daily search window. Fresh listings take precedence."""
+    queued = {}
+    if mode == "daily":
+        queued = {key: event for key, event in pending.items()
+                  if event.get("reason") == "Waiting for next bounded ingestion run"
+                  and not event.get("requires_review") and event.get("completion_url")}
+    queued.update({event["id"]: event for event in candidates})
+    return sorted(queued.values(), key=lambda item: (item.get("date", ""), item["id"]))
 
 
 if __name__ == "__main__":

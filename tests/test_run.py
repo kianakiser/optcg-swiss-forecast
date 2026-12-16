@@ -557,3 +557,38 @@ def test_legacy_queue_cannot_undo_current_admission_decisions(tmp_path, monkeypa
     run.main()
     pending = json.loads((data / "pending_events.json").read_text())
     assert {item["id"]: item for item in pending} == {SECOND: review, undecided: {"id": undecided}}
+
+
+@pytest.mark.parametrize("headers,wait,status", [
+    ({"Retry-After": "3"}, 4, 200),
+    ({"RateLimit": '"50-in-5min"; r=0; t=300'}, 301, 200),
+    ({"Retry-After": "1"}, 2, 429),
+    ({"Retry-After": "3600"}, None, 429),
+    ({}, None, 429),
+])
+def test_throttled_fetch(monkeypatch, headers, wait, status):
+    first, second = run.requests.Response(), run.requests.Response()
+    first.status_code, second.status_code = 429, status
+    first.headers.update(headers)
+    replies = [first, second]
+    sleeps = []
+    monkeypatch.setattr(run, "next_request_at", 0)
+    monkeypatch.setattr(run.requests, "get", lambda url, timeout: replies.pop(0))
+    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    if status == 200:
+        assert run.fetch("https://example.invalid") is second
+    else:
+        with pytest.raises(run.requests.HTTPError):
+            run.fetch("https://example.invalid")
+    assert sleeps == ([] if wait is None else [wait])
+    assert len(replies) == int(wait is None)
+
+
+def test_daily_queue_keeps_old_deferred_events_only():
+    old = {"id": FIRST, "date": "2025-08-01", "completion_url": run.COMPLETED,
+           "reason": "Waiting for next bounded ingestion run"}
+    pending = {FIRST: old, SECOND: dict(old, id=SECOND, requires_review=True)}
+    assert run.ordered_candidates([], pending, "daily") == [old]
+    assert run.ordered_candidates([], pending, "backfill") == []
+    fresh = dict(old, players=45)
+    assert run.ordered_candidates([fresh], pending, "daily") == [fresh]
