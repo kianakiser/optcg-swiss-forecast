@@ -25,3 +25,34 @@ def test_storage_check_accepts_reordered_rows_and_rejects_changed_values():
         verify_saved(expected, changed)
     with pytest.raises(ValueError, match="duplicate"):
         verify_saved(expected, pd.concat([expected, expected.iloc[:1]]))
+
+
+def test_storage_check_compares_instants_across_timestamp_units():
+    expected = pd.DataFrame({
+        "tournament_id": ["event"], "phase": [1], "round": [1], "table": [1],
+        "feature_date": pd.to_datetime(["2026-01-01"], utc=True).astype("datetime64[us, UTC]"),
+    })
+    saved = expected.copy()
+    saved["feature_date"] = saved["feature_date"].astype("datetime64[ns, UTC]")
+    verify_saved(expected, saved)
+    saved["feature_date"] += pd.Timedelta(nanoseconds=1)
+    with pytest.raises(AssertionError):
+        verify_saved(expected, saved)
+
+
+@pytest.mark.parametrize("problem", ["empty", "missing", "duplicate"])
+def test_invalid_match_keys_stop_before_contacting_store(problem):
+    from unittest.mock import Mock
+    from optcg.features.store import publish_frame
+
+    project = Mock()
+    frame = pd.DataFrame({"tournament_id": ["event"], "phase": [1], "round": [1], "table": [1]})
+    if problem == "empty":
+        frame = frame.iloc[:0]
+    elif problem == "missing":
+        frame.loc[0, "table"] = None
+    else:
+        frame = pd.concat([frame, frame], ignore_index=True)
+    with pytest.raises(ValueError, match="complete key"):
+        publish_frame(project, frame)
+    project.get_feature_store.assert_not_called()

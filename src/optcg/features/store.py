@@ -36,7 +36,8 @@ def verify_saved(expected, saved):
         raise ValueError("Hopsworks returned duplicate match keys")
     expected = expected.set_index(KEYS).sort_index()
     saved = saved.set_index(KEYS).sort_index().loc[:, expected.columns]
-    saved["feature_date"] = pd.to_datetime(saved["feature_date"], utc=True)
+    for frame in (expected, saved):
+        frame["feature_date"] = pd.to_datetime(frame["feature_date"], utc=True).astype("datetime64[ns, UTC]")
     pd.testing.assert_frame_equal(expected, saved, check_dtype=False, rtol=1e-12, atol=1e-12)
 
 
@@ -61,6 +62,8 @@ def connect():
 
 
 def publish_frame(project, frame, name="match_features_smoke", version=1):
+    if frame.empty or frame[KEYS].isna().any().any() or frame.duplicated(KEYS).any():
+        raise ValueError("Expected one row per match with a complete key")
     group = project.get_feature_store().get_or_create_feature_group(
         name=name,
         version=version,
