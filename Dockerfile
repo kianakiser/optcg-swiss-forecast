@@ -1,5 +1,5 @@
 # Build with --platform linux/amd64; Hopsworks' Delta client has no Linux ARM64 wheel.
-FROM python:3.12-slim-bookworm
+FROM mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.16 /uv /usr/local/bin/uv
 WORKDIR /app
