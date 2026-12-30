@@ -85,8 +85,13 @@ def warnings_for(results: list[dict]) -> list[str]:
         return ["No matches in the latest week. Check the daily runs and tournament coverage."]
     if "shift" not in current:
         warnings.append("At least one of the four reference weeks is empty. Leader change unavailable.")
-    elif abs(current["shift"]["change_pp"]) >= SHIFT_ALERT_PP:
-        warnings.append("One Leader's share moved by at least five percentage points.")
+    else:
+        # Small tournament pools can move by five points every week.
+        change = abs(current["shift"]["change_pp"])
+        previous = [abs(row["shift"]["change_pp"]) for row in prior if "shift" in row]
+        if change >= SHIFT_ALERT_PP and len(previous) == 4 and change > max(previous):
+            warnings.append("The biggest Leader share change exceeded each of the prior four weeks "
+                            "and reached at least five percentage points.")
     if "pair" not in current:
         warnings.append("Only mirror matches this week. No scores to compare.")
     elif "model" not in current:

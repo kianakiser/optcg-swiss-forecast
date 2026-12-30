@@ -239,15 +239,23 @@ On Fridays and manual runs the [weekly report](scripts/monitor_report.py)
 also reads Hopsworks and the exact version marked `best` in W&B. Open the
 GitHub Actions run summary for the table and the private W&B link for the graphs.
 
+The [first eight-week comparison](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/52853638617)
+covers 3,406 matches in 20 tournaments from 27 October to 21 December 2026.
+The selected model v0 had the lowest error in five weeks, Pair in two
+and Leader in one. The initial five-point alert would have fired every
+week, so the check below also compares the size of recent moves.
+
 - [Prediction quality](src/optcg/monitoring.py) compares that version with
   the Pair and Leader rules on the same Tuesday–Monday matches for eight
   Thursday slots. Lower Brier scores are better. A warning appears if either
   rule does better this week or model error rises above the match-weighted
   average of the previous four weeks.
 - **Leader popularity** counts both sides of every match. A mirror contributes
-  two appearances for the same Leader. A change from 8% of appearances in
-  the prior four weeks to 13% this week triggers a warning. Five percentage
-  points in either direction is a practical alert threshold chosen for review.
+  two appearances for the same Leader. A rise from 8% of appearances in
+  the prior four weeks to 13% this week is a five percentage point change.
+  A warning requires a move of at least five points in either direction
+  that also exceeds the biggest move in each of the previous four weeks.
+  These are practical review thresholds. Small tournaments can swing the numbers.
 - **Limits**. The report uses recorded winners and the features calculated
   for each historical match. Website requests have no known winner. It skips
   model scores before a verified test period, leaves the original MS3 test

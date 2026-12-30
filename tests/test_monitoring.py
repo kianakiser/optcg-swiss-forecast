@@ -75,12 +75,16 @@ def test_shift_counts_both_sides_mirrors_and_missing_leaders():
 
 def test_alerts_use_absolute_shift_and_match_weighted_error():
     prior = [{"model": .1, "matches": 9}] + [{"model": .3, "matches": 1}] * 3
+    for week in prior:
+        week["shift"] = {"change_pp": 4}
     last = {"matches": 4, "model": .2, "pair": .19, "leader": .21, "shift": {"change_pp": -5}}
     messages = warnings_for([*prior, last])
     assert any("percentage points" in m for m in messages)
     assert any("Pair" in m for m in messages)
     assert not any("Leader rule" in m for m in messages)
     assert any("0.150000" in m for m in messages)
+    prior[0]["shift"]["change_pp"] = -6
+    assert not any("percentage points" in m for m in warnings_for([*prior, last]))
 
 
 def test_reuse_only_a_verified_upload(monkeypatch):
