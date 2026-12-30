@@ -51,16 +51,43 @@ def points(rows):
         yield values
 
 
-def verify_history(path, expected):
+def same_history(run, expected):
+    # Read these eight points directly, without reusing a cached history scan.
+    saved = [row for row in run.history(samples=100, pandas=False) if "week" in row]
+    if len(saved) != len(expected):
+        print(f"Read back {len(saved)} of {len(expected)} weeks.")
+        return False
+    for point, recorded in zip(expected, sorted(saved, key=lambda row: row["week"])):
+        for metric in ("brier/model", "brier/leader", "brier/pair", "largest_change_pp"):
+            if metric not in point and recorded.get(metric) is not None:
+                return False
+        for key, value in point.items():
+            if recorded.get(key) is None or not isclose(recorded[key], value, rel_tol=1e-6, abs_tol=1e-10):
+                print(f"Could not confirm {key} for week {point['week']}.")
+                return False
+    return True
+
+
+def save_metrics(title, config, history, warnings):
+    # Recover a completed upload if a subsequent report step failed.
+    previous = wandb.Api().runs(f"{ENTITY}/{PROJECT}", filters={"displayName": title, "state": "finished"})
+    for run in previous:
+        if (run.job_type == "monitor" and all(run.config.get(k) == v for k, v in config.items())
+                and same_history(run, history)):
+            print("Reusing the verified monitoring run.")
+            return run
+    with wandb.init(entity=ENTITY, project=PROJECT, job_type="monitor", name=title,
+                    mode="online", config=config,
+                    settings=wandb.Settings(disable_git=True, save_code=False)) as run:
+        for point in history:
+            run.log(point)
+        run.summary["warnings"] = warnings
+        path = f"{ENTITY}/{PROJECT}/{run.id}"
     for delay in (0, 3, 8, 15):
         sleep(delay)
-        saved = list(wandb.Api().run(path).scan_history())
-        if len(saved) == len(expected) and all(
-            key in recorded and isclose(recorded[key], value, rel_tol=1e-6, abs_tol=1e-10)
-            for point, recorded in zip(expected, saved) for key, value in point.items()
-        ):
-            print(f"Verified {len(saved)} weeks in W&B.")
-            return
+        saved = wandb.Api().run(path)
+        if same_history(saved, history):
+            return saved
     raise RuntimeError("Could not verify the weekly values in W&B")
 
 
@@ -71,15 +98,9 @@ def publish(rows, version, notes, warnings):
     history = list(points(rows))
     config = {"model_version": version, "weeks": [row["start"] for row in rows],
               "feature_view": VIEW_NAME, "feature_view_version": VIEW_VERSION}
-    with wandb.init(entity=ENTITY, project=PROJECT, job_type="monitor", name=title,
-                    mode="online", config=config,
-                    settings=wandb.Settings(disable_git=True, save_code=False)) as run:
-        for point in history:
-            run.log(point)
-        run.summary["warnings"] = warnings
-        path, url = f"{ENTITY}/{PROJECT}/{run.id}", run.url
-    print(f"Monitoring run {url}")
-    verify_history(path, history)
+    run = save_metrics(title, config, history, warnings)
+    print(f"Verified {len(history)} weeks in W&B.")
+    print(f"Monitoring run {run.url}")
 
     panels = [wr.LinePlot(title="Tournament matches per week", x="week", y=["matches"])]
     def available(key):
@@ -95,7 +116,7 @@ def publish(rows, version, notes, warnings):
     blocks += [wr.PanelGrid(runsets=[wr.Runset(entity=ENTITY, project=PROJECT,
                                               filters=f'ID == "{run.id}"')], panels=panels),
                wr.MarkdownBlock(text=score_table(rows)),
-               wr.MarkdownBlock(text=f"[Open this monitoring run]({url})")]
+               wr.MarkdownBlock(text=f"[Open this monitoring run]({run.url})")]
     report = wr.Report(entity=ENTITY, project=PROJECT, title=title, blocks=blocks)
     report.save()
     print(f"Monitoring report {report.url}")

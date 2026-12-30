@@ -1,4 +1,6 @@
 from datetime import date
+from pathlib import Path
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -79,3 +81,26 @@ def test_alerts_use_absolute_shift_and_match_weighted_error():
     assert any("Pair" in m for m in messages)
     assert not any("Leader rule" in m for m in messages)
     assert any("0.150000" in m for m in messages)
+
+
+def test_reuse_only_a_verified_upload(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import monitor_report as report
+
+    rows = [{"matches": 2, "events": 1, "model": .23, "pair": .24, "leader": .25},
+            {"matches": 0, "events": 0}]
+    values = list(report.points(rows))
+    assert "brier/model" not in values[1]
+    run = Mock(job_type="monitor", config={"model_version": "test:v1"})
+    run.history.return_value = [{"_step": 2}, *reversed(values)]
+    api = Mock()
+    api.runs.return_value = [run]
+    monkeypatch.setattr(report.wandb, "Api", lambda: api)
+    monkeypatch.setattr(report.wandb, "init", Mock(side_effect=AssertionError("duplicate run")))
+    assert report.save_metrics("Monitor", run.config, values, []) is run
+    run.history.return_value = values[:1]
+    assert not report.same_history(run, values)
+    run.history.return_value = [{**values[0], "brier/model": .24}, values[1]]
+    assert not report.same_history(run, values)
+    run.history.return_value = [values[0], {**values[1], "brier/model": 0}]
+    assert not report.same_history(run, values)
