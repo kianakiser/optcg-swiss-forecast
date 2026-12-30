@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leader matchup · One Piece Card Game</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; border-top: 6px solid #0a605b; background: #fffaf0; color: #143443; font: 1rem/1.5 system-ui, sans-serif }
+  main { width: min(43rem, 92%); margin: clamp(1.5rem, 6vh, 4rem) auto }
+  header, .pair { display: flex; align-items: center; justify-content: space-between; gap: .75rem }
+  svg { width: 22%; max-width: 8rem; flex: none }
+  small { font-weight: 750; color: #09625d; letter-spacing: .1em; text-transform: uppercase }
+  h1 { font: bold clamp(2rem, 6vw, 3.25rem)/1.1 Georgia, serif; margin: .3rem 0 }
+  form, section { margin: 1rem 0; border: 1px solid #bbcfca; background: #fffefa; border-radius: 1rem; padding: clamp(1rem, 4vw, 1.6rem) }
+  label, .side { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere }
+  input, button { border: 1px solid #719590; border-radius: .55rem; font: inherit; padding: .7rem; color: inherit; background: white }
+  input { width: 100%; display: block; margin-top: .35rem; font-weight: 500 }
+  button { cursor: pointer; font-weight: 700; color: #075450; background: #f1f7f4 }
+  button:hover { filter: brightness(.94) }
+  button:disabled { cursor: wait; opacity: .65 }
+  :focus-visible { outline: 3px solid #bc550f; outline-offset: 3px }
+  #swap { align-self: end }
+  #predict { width: 100%; color: white; background: #095e59; margin-top: 1.2rem }
+  section { background: #e5f2ec }
+  .side:last-child { text-align: right }
+  strong { display: block; font-size: clamp(1.7rem, 6vw, 2.8rem); font-variant-numeric: tabular-nums }
+  #bar { height: .8rem; border-radius: 1rem; background: #e7ae47; overflow: hidden; margin: .65rem 0 1rem }
+  #first { height: 100%; background: #09625d }
+  p { margin: .7rem 0; overflow-wrap: anywhere }
+  #preview, #warnings:not(:empty), #refresh:not(:empty) { padding: .75rem 1rem; background: #ffedbd; border-left: 4px solid #b57617; font-weight: 650 }
+  #error { color: #942f21; font-weight: 650 }
+  #data, #record { font-size: .9rem; color: #405d64 }
+  @media (max-width: 33rem) { form .pair { display: grid; gap: .5rem } #swap { justify-self: center; padding: .5rem 1rem } }
+</style>
+<main>
+  <header>
+    <div><small>One Piece Card Game</small><h1>Leader matchup</h1>Estimate each Leader’s chance of winning a Swiss match. Draws are excluded.</div>
+    <svg viewBox="0 0 136 96" aria-hidden="true" fill="none" stroke="#143443" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <circle cx="85" cy="39" r="35" fill="#f3ce78" stroke="none"/>
+      <path d="M53 57V21L21 62Z" fill="#fffefa"/><path d="M61 54V15L100 62Z" fill="#16837a"/>
+      <path d="M57 67V6"/><path d="M59 6l18 5-18 5Z" fill="#bc5035" stroke="none"/>
+      <path d="M16 68H109L95 80H34Z" fill="#143443"/><path d="M4 80q16-5 32 0t32 0t32 0t32 0M31 89h21m22 0h26" stroke="#30827a"/>
+    </svg>
+  </header>
+  <p id="preview" hidden>Historical preview · These estimates use a saved snapshot. Live updates are off.</p>
+  <p id="refresh" role="status"></p>
+  <form>
+    <div class="pair">
+      <label>Leader 1<input id="a" list="leaders" required autocomplete="off" spellcheck="false" disabled></label>
+      <button type="button" id="swap" disabled>⇄ Swap</button>
+      <label>Leader 2<input id="b" list="leaders" required autocomplete="off" spellcheck="false" disabled></label>
+    </div>
+    <datalist id="leaders"></datalist>
+    <button id="predict" disabled>Predict matchup</button>
+  </form>
+  <p id="status" role="status">Loading Leaders…</p><p id="error" role="alert"></p>
+  <section id="result" aria-label="Win probabilities" hidden>
+    <div class="pair">
+      <div class="side"><span id="name1"></span><strong id="p1"></strong></div>
+      <div class="side"><span id="name2"></span><strong id="p2"></strong></div>
+    </div>
+    <div id="bar" aria-hidden="true"><div id="first"></div></div>
+    <div id="meetings"></div><p id="warnings"></p>
+    <p id="record"></p>
+  </section>
+  <p id="data"></p>
+</main>
+<script>
+  const el = id => document.getElementById(id)
+  const form = document.querySelector('form'), a = el('a'), b = el('b')
+  let revision = 0, checking = false, predicting = false, replay = false
+  let leaderRevision = null, resultRevision = null
+  async function request(path, options) {
+    let response, data
+    try {
+      response = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(60000), ...options})
+      data = await response.json()
+    } catch { throw Error('The prediction service did not respond.') }
+    if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Check both Leader IDs and try again.')
+    return data
+  }
+  function metadata(data) {
+    const checked = new Date(data.loaded_at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})
+    if (el('refresh').textContent !== (data.refresh_error || '')) el('refresh').textContent = data.refresh_error || ''
+    el('data').textContent = `Results dated before ${data.as_of} UTC · Latest match ${data.latest_match_date} · Model ${data.model_version.split('/').pop()}`
+      + (data.mode === 'live' ? ` · Last successful check ${checked}` : '')
+  }
+  async function refresh() {
+    if (replay || checking || predicting || document.hidden) return
+    checking = true
+    const current = revision
+    try {
+      let info = await request('/health')
+      if (current !== revision) return
+      if (leaderRevision !== info.revision) {
+        const options = await request('/leaders')
+        // The server may have refreshed between the two requests.
+        if (info.revision !== options.revision) info = await request('/health')
+        if (current !== revision) return
+        if (info.revision !== options.revision) throw Error('The match data is changing.')
+        const {leaders} = options
+        if (!leaders.length) throw Error('No Leaders are available.')
+        el('leaders').replaceChildren(...leaders.map(id => new Option(id, id)))
+        if (leaderRevision === null) {
+          a.value = leaders.includes('OP16-080') ? 'OP16-080' : leaders[0]
+          b.value = leaders.includes('OP12-061') ? 'OP12-061' : leaders.find(id => id !== a.value) || a.value
+        }
+        leaderRevision = info.revision
+      }
+      if (a.disabled) {
+        for (const control of form.elements) control.disabled = false
+        el('status').textContent = el('error').textContent = ''
+      }
+      if (resultRevision !== null && resultRevision !== info.revision) {
+        clearResult()
+        el('status').textContent = 'The match data or model changed. Select Predict matchup for a new estimate.'
+      }
+      replay = info.mode === 'replay'
+      el('preview').hidden = !replay
+      metadata(info)
+    } catch (error) {
+      if (current !== revision) return
+      clearResult()
+      for (const control of form.elements) control.disabled = true
+      el('data').textContent = el('refresh').textContent = ''
+      el('error').textContent = `${error.message} Checking again automatically.`
+    } finally { checking = false }
+  }
+  function clearResult() {
+    revision++
+    resultRevision = null
+    predicting = false
+    el('result').hidden = true
+    el('status').removeAttribute('aria-label')
+    el('status').textContent = el('error').textContent = ''
+    el('predict').disabled = false
+  }
+  form.oninput = clearResult
+  el('swap').onclick = () => { [a.value, b.value] = [b.value, a.value]; clearResult() }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (predicting || a.disabled) return
+    clearResult()
+    predicting = true
+    const current = revision
+    el('predict').disabled = true
+    el('status').textContent = 'Calculating…'
+    try {
+      const data = await request('/predict', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({leader_1: a.value.trim().toUpperCase(), leader_2: b.value.trim().toUpperCase()})})
+      if (current !== revision) return
+      resultRevision = data.revision
+      metadata(data)
+      const percent = Math.round(data.probability * 1000) / 10
+      el('name1').textContent = data.leader_1
+      el('name2').textContent = data.leader_2
+      el('p1').textContent = percent.toFixed(1) + '%'
+      el('p2').textContent = (100 - percent).toFixed(1) + '%'
+      el('first').style.width = percent + '%'
+      el('meetings').textContent = `Direct matches · ${data.direct_matches} total · ${data.recent_direct_matches} in the previous 28 days`
+      el('warnings').textContent = data.warnings.filter(w => !w.startsWith('Historical demonstration')).join(' ')
+      el('record').textContent = `Forecast ID · ${data.forecast_id}`
+      el('result').hidden = false
+      el('status').textContent = 'Estimated chance of winning'
+      el('status').setAttribute('aria-label', `${data.leader_1} ${el('p1').textContent}, ${data.leader_2} ${el('p2').textContent}`)
+    } catch (error) {
+      if (current !== revision) return
+      el('status').textContent = ''
+      el('error').textContent = `Forecast unavailable. ${error.message}`
+    } finally {
+      if (current === revision) {
+        predicting = false
+        el('predict').disabled = false
+        if (resultRevision !== leaderRevision) refresh()
+      }
+    }
+  }
+  document.addEventListener('visibilitychange', refresh)
+  window.addEventListener('focus', refresh)
+  setInterval(refresh, 30000)
+  refresh()
+</script>
+</html>

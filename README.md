@@ -6,7 +6,11 @@
 This HSLU MLOps project estimates the probability that the first Leader beats
 the second in a decided Swiss match. It uses completed individual Standard
 events with at least 32 players. Identical Leaders get a 50% prediction.
-The project evaluates historical predictions. A live player app is planned for MS4.
+
+[Open the live matchup page](https://optcg-leader-matchup-508975903855.europe-west6.run.app/) and choose two Leaders.
+The [service status](https://optcg-leader-matchup-508975903855.europe-west6.run.app/health) shows the match count,
+the latest match date and the selected model version. The first visit after
+an idle period can take longer while the service loads both sources.
 
 ## Follow one match
 
@@ -18,7 +22,7 @@ The project evaluates historical predictions. A live player app is planned for M
 | 4. Store | [Hopsworks](src/optcg/features/store.py) | Write one row per match and verify it by reading it back. |
 | 5. Train | [Training pipeline](src/optcg/training/run.py) | Fit gradient-boosted trees and [compare models](src/optcg/training/evaluate.py) on the same validation matches. |
 | 6. Register | [W&B tracking](src/optcg/training/tracking.py) | Save scores and model versions. The selected version carries the alias `best`. |
-| 7. Predict | [Matchup model](src/optcg/training/model.py) | Calculate the first Leader’s win probability in both orders and average the results from that Leader’s perspective. |
+| 7. Predict | [Inference service](src/optcg/inference/service.py) | Calculate a new matchup, save the forecast with the model version and return the probability. |
 
 **How a new result counts.** Suppose the first Leader has won 6 of 10 matches.
 The daily job downloads one more win. For that match, the win rate going in
@@ -87,9 +91,10 @@ W&B registry and the comparison with the registered model. Omit `--weekly` to
 use the [original MS3 dates](config/training_protocol.json).
 
 <details>
-<summary>Build and check the Docker image</summary>
+<summary>Build the Docker images</summary>
 
-The image packages the feature job. The [Dockerfile](Dockerfile) pins a
+The [Dockerfile](Dockerfile) shares a Python environment between the feature
+job (default) and the prediction service (target `inference`). It pins a
 specific Python image from Google's mirror. Linux AMD64 supports the Hopsworks
 client dependency. The help command checks startup without publishing data.
 The scheduled workflows use Python and uv directly.
@@ -98,6 +103,103 @@ The scheduled workflows use Python and uv directly.
 docker build --platform linux/amd64 -t optcg-features .
 docker run --rm --platform linux/amd64 optcg-features --help
 ```
+
+To serve predictions locally with the same image as Cloud Run, set both keys
+in a private `.env` and start the web server. The named volume keeps forecast
+records across container restarts. Open http://127.0.0.1:8080.
+
+```sh
+docker build --platform linux/amd64 --target inference -t optcg-inference .
+docker run --rm --platform linux/amd64 -p 127.0.0.1:8080:8080 \
+  --env-file .env -v optcg-data:/app/data optcg-inference
+```
+
+</details>
+
+## How the live page runs
+
+Google Cloud Run serves the `inference` image in Zurich. It can scale down
+to zero while idle. The service reads the Hopsworks and W&B keys from
+Secret Manager. The runtime account can create new forecast records in a
+private Cloud Storage bucket. The browser sends only two Leader IDs.
+When a key changes, update the GitHub Actions secret and the corresponding
+Secret Manager version separately. Deploy a new Cloud Run revision with the
+new version and check the live service before retiring the old key.
+
+For a deployment check, open the page signed out, make one prediction and
+compare its forecast ID, probability and model version with the saved record.
+The record also contains the 12 feature values and the date cutoff. Never put
+the keys, the raw history or a saved model in the image.
+
+## Predict a new matchup locally
+
+From the repository root, copy `.env.example` to `.env` if it does not exist.
+Set `HOPSWORKS_API_KEY` and `WANDB_API_KEY` privately. The browser sends only
+two Leader IDs. Keep the keys on the server.
+
+```sh
+uv run --locked --env-file .env uvicorn optcg.inference.api:app --host 127.0.0.1
+```
+
+Open [the local page](http://127.0.0.1:8000/) and pick two Leaders.
+[Health](http://127.0.0.1:8000/health) shows the exact model version,
+load time and most recent match date. Here is the same request from a second terminal.
+
+```sh
+curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+  -d '{"leader_1":"OP16-080","leader_2":"OP12-061"}'
+```
+
+1. At startup the [service](src/optcg/inference/service.py) reads the query behind
+   Hopsworks `matchup_training` v1 and loads the model selected in W&B as
+   `optcg-matchups:best`. The [API](src/optcg/inference/api.py) repeats both
+   checks locally every 30 minutes and at midnight UTC. On Cloud Run the
+   first request after either deadline waits for one shared refresh. It validates
+   the rows and tries a prediction before replacing the history and model together.
+   Each click uses a single checked copy. Refreshing never trains or promotes a model.
+2. For a new pair we rebuild the 12 inputs using the [training calculations](src/optcg/features/compute.py).
+   Only results already collected and dated before today count. Recent means the
+   previous 28 days. The winner of the requested match is unknown.
+3. The [API](src/optcg/inference/api.py) returns the first Leader’s win probability
+   after saving the forecast ID, timestamp, inputs, cutoff, probability and model version to
+   `data/inference/forecasts.sqlite3` locally. In Cloud Run, the runtime account
+   writes one private JSON object to the bucket named by `OPTCG_FORECAST_BUCKET`
+   at `forecasts/YYYY-MM-DD/<forecast_id>.json`. A failed write blocks the response.
+   These requests have no observed outcome.
+   Measure performance on actual later matches separately.
+
+`GET /leaders` lists available IDs. The open page checks `/health` every 30 seconds
+while visible and when you return to it. If the results, date cutoff or selected
+model change, the page updates the choices and clears the old estimate. Choose
+**Predict matchup** again to save a new forecast. Only a prediction creates a record.
+
+If either service fails, the API retries in five minutes. It can still use the
+last verified copy from the same UTC day, with a warning in `refresh_error`.
+Without a copy for today, forecasts pause with HTTP 503 until a check succeeds.
+This prevents using yesterday’s 28-day window. A failed log write also returns
+503. Unknown IDs and extra fields return 422. Few direct matches or a latest
+match over two days old trigger warnings. A gap can mean no eligible tournament took place.
+
+If startup reports “Match history loaded. W&B sign-in failed”, Hopsworks has
+already returned the matches. Check the local `WANDB_API_KEY` and use the full
+key saved at creation. The key ID shown in settings is only a prefix.
+Restart the command after editing `.env`. GitHub Actions uses separate secrets.
+Never enter keys in the matchup page or commit them.
+
+<details>
+<summary>Optional historical preview with private MS3 files</summary>
+
+```sh
+uv run --locked uvicorn optcg.inference.api:replay --host 127.0.0.1 --port 8765
+```
+
+Open [the preview](http://127.0.0.1:8765/). It checks the saved hashes of
+`review.json`, `model.joblib` and `development.csv` under `models/final_test/`.
+Those files are excluded from Git. This reconstructs 1 July from 27,171
+earlier matches. The data was collected later, so it cannot establish what
+was published that day. The July–September test file stays closed. Preview
+requests use only `data/inference/replay.sqlite3`. Live failures never switch
+to this preview.
 
 </details>
 

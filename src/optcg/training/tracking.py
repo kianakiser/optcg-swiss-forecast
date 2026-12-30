@@ -17,9 +17,11 @@ TARGET = f"{ORG}/wandb-registry-model/{COLLECTION}"
 
 
 def read_incumbent(directory: Path, initial: bool) -> tuple[MatchupModel | None, str | None]:
-    if not os.environ.get("WANDB_API_KEY"):
+    key = os.getenv("WANDB_API_KEY", "").strip()
+    if not key:
         raise ValueError("Set WANDB_API_KEY to use online tracking")
-    api = wandb.Api(overrides={"entity": ENTITY, "project": PROJECT})
+    # A local retry must use the newly entered key even if the SDK has a session.
+    api = wandb.Api(api_key=key, overrides={"entity": ENTITY, "project": PROJECT})
     if not api.project(PROJECT, entity=ENTITY).id:
         raise RuntimeError("Cannot confirm the existing W&B project")
     registries = [item for item in api.registries(organization=ORG)

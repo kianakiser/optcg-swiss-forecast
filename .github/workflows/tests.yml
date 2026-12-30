@@ -24,3 +24,13 @@ jobs:
       - run: uv run --locked pytest -q
       - run: docker build --platform linux/amd64 --tag optcg-features .
       - run: docker run --rm --platform linux/amd64 optcg-features --help
+      - name: Check prediction image without production credentials
+        run: |
+          docker build --platform linux/amd64 --target inference -t optcg-inference .
+          docker run --rm -i --platform linux/amd64 --network none optcg-inference python - <<'PY'
+          from pathlib import Path
+          import google.auth, hopsworks
+          import optcg.inference.api as api
+          assert Path(api.__file__).with_name("index.html").is_file()
+          assert not Path(".env").exists()
+          PY

@@ -1,6 +1,8 @@
+from datetime import date
 from math import isclose
 
-from optcg.features.compute import compute_features, matchup_probability
+from optcg.features.compute import build_history, compute_features, matchup_probability
+from optcg.training.model import FEATURES
 
 
 def match(day, leader_1="A", leader_2="B", label=1):
@@ -94,3 +96,50 @@ def test_new_win_updates_both_leaders_only_on_later_dates():
     assert rows[-2]["leader_2_win_rate"] == 4 / 10
     assert rows[-1]["leader_1_win_rate"] == 7 / 11
     assert rows[-1]["leader_2_win_rate"] == 4 / 11
+
+
+def test_forecast_inputs_match_all_twelve_training_features():
+    matches = [
+        match("2027-01-01", "B", "A"),
+        match("2026-12-03", "A", "C", 0),
+        match("2026-12-04", "B", "A", 0),
+        match("2026-12-15", "C", "B"),
+        *[match("2026-12-29", label=i % 2) for i in range(4)],
+        match("2027-01-01", "A", "A"),
+        match("2027-01-01", "C", "A"),
+    ]
+    for row in compute_features(matches):
+        history = build_history(iter(matches), date.fromisoformat(row["date"]))
+        inputs = history.features(row["leader_1"], row["leader_2"])
+        assert inputs == {name: row[name] for name in FEATURES}
+
+
+def test_forecast_excludes_same_day_and_future_results_and_expires_inactive_days():
+    matches = [
+        match("2027-01-02", label=0),
+        match("2026-12-03", label=0),  # 29 days before the forecast
+        match("2027-01-01", label=0),
+        match("2026-12-04"),           # exactly 28 days before
+    ]
+    features = build_history(matches, date(2027, 1, 1)).features("A", "B")
+    assert features["matchup_matches"] == 2
+    assert features["leader_1_win_rate"] == 0.5
+    assert features["matchup_recent_matches"] == 1
+    assert features["leader_1_recent_win_rate"] == 1
+    later = build_history(matches, date(2027, 2, 1)).features("A", "B")
+    assert later["matchup_matches"] == 4
+    assert later["leader_1_recent_matches"] == later["matchup_recent_matches"] == 0
+    assert later["leader_2_recent_win_rate"] == later["matchup_recent_win_rate"] == 0.5
+
+
+def test_forecast_queries_do_not_record_results_or_change_other_pairings():
+    matches = [match("2026-12-30") for _ in range(5)] + [match("2026-12-30", "C", "A")]
+    history = build_history(matches, date(2026, 12, 31))
+    forward = history.features("A", "B")
+    reverse = history.features("B", "A")
+    assert isclose(forward["matchup_win_rate"] + reverse["matchup_win_rate"], 1)
+    assert history.features("A", "A")["matchup_win_rate"] == 0.5
+    assert history.features("new", "A")["leader_1_matches"] == 0
+    assert history.features("A", "B") == forward
+    forward["matchup_matches"] = 0
+    assert history.features("A", "B")["matchup_matches"] == 5
