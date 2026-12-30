@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -70,7 +71,7 @@ def fetch(url: str) -> requests.Response:
         print("Waiting for the source's reported rate-limit reset", flush=True)
     while time.monotonic() < next_request_at:
         time.sleep(max(0, min(5, next_request_at - time.monotonic())))
-    response = get_with_rate_limit_retry(url)
+    response = get_with_retry(url)
     response.raise_for_status()
     rate = response.headers.get("ratelimit", "")
     remaining = re.search(r"(?:^|;)\s*r=(\d+)", rate)
@@ -102,10 +103,10 @@ def fetch_event(event_id: str, details: dict | None = None) -> dict:
     return {**answers, "requests": requests_log, "fetched_at": utc_now()}
 
 
-def merge_event(history: list[dict], event_id: str, rows: list[dict]) -> list[dict]:
+def merge_event(history: list[dict], event_id: str, rows: list[dict], expected: int = 0) -> list[dict]:
     old = {tuple(row[key] for key in KEYS) for row in history if row["tournament_id"] == event_id}
     new = {tuple(row[key] for key in KEYS) for row in rows}
-    if not rows or old - new:
+    if not rows or old - new or len(new) < expected:
         raise ValueError("An event lost previously stored matches; review the source before replacing it")
     return [row for row in history if row["tournament_id"] != event_id] + rows
 
@@ -277,7 +278,7 @@ def main() -> None:
         if datetime.fromisoformat(source["fetched_at"]).utcoffset() is None:
             raise ValueError("Source fetch time must include a timezone")
         rows, skipped = build_rows(source["details"], source["standings"], source["pairings"], confirmed_completed=True)
-        history = merge_event(history, event_id, rows)
+        history = merge_event(history, event_id, rows, expected=event.get("matches", 0))
         fetched_at[event_id] = source["fetched_at"]
         save_json(source, cached_path)
         snapshot["events"][event_id] = {"eligibility": event, "source": source, "kept": len(rows), "skipped": dict(skipped)}
@@ -346,8 +347,11 @@ def main() -> None:
     snapshot["discovery"] = {"pages": pages, "start": str(start), "end": str(args.end_date)}
     snapshot["pending_events"] = pending
     review_count = sum(bool(item.get("requires_review")) for item in pending)
-    print(f"{len(pending)} tournaments awaiting review or the next ingestion batch "
-          f"({review_count} require review)", flush=True)
+    deferred = sum(waiting_for_batch(item) for item in pending)
+    queue = (f"Pending tournaments: {deferred} queued for the next daily run, "
+             f"{review_count} flagged for review, {len(pending) - deferred - review_count} "
+             "older records without an automatic retry.")
+    print(queue, flush=True)
 
     frame = prepare_frame(history)
     frame["source_fetched_at"] = frame["tournament_id"].map(fetched_at)
@@ -376,32 +380,51 @@ def main() -> None:
     write_features(history, history_path)
     write_features(frame.to_dict("records"), data / "features" / "latest.csv")
     print(f"Saved {len(frame)} feature rows. Historical publication times remain unverified.", flush=True)
+    if project is not None and os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(f"### Hopsworks verified · {len(frame):,} matches in {len(counts):,} tournaments\n"
+                  f"- Latest match date: {max(frame['date'])}\n"
+                  f"- Newly assessed tournaments: {count} of {args.max_new_events} allowed\n"
+                  f"- {queue}", file=summary)
 
 
-def get_with_rate_limit_retry(url: str) -> requests.Response:
-    """Retry a throttled download once, only with a short server-provided delay."""
-    response = requests.get(url, timeout=30)
-    if getattr(response, "status_code", None) != 429:
-        return response
-    delay = response.headers.get("Retry-After")
-    if delay is None:
-        reset = re.search(r"(?:^|;)\s*t=(\d+)", response.headers.get("ratelimit", ""))
-        delay = reset[1] if reset else ""
-    if not re.fullmatch(r"[0-9]{1,3}", delay) or int(delay) > 300:
-        return response
-    wait = int(delay) + 1
-    print(f"Rate limited. Retrying once in {wait} seconds.", flush=True)
+def get_with_retry(url: str) -> requests.Response:
+    """Retry one temporary source failure. Never repeat a write."""
+    try:
+        response = requests.get(url, timeout=30)
+    except requests.exceptions.SSLError:
+        raise
+    except (requests.Timeout, requests.ConnectionError):
+        wait = 5
+    else:
+        status = getattr(response, "status_code", None)
+        if status not in (429, 502, 503, 504):
+            return response
+        delay = response.headers.get("Retry-After")
+        if delay is None and status == 429:
+            reset = re.search(r"(?:^|;)\s*t=(\d+)", response.headers.get("ratelimit", ""))
+            delay = reset[1] if reset else ""
+        if delay is None:
+            wait = 5
+        elif re.fullmatch(r"[0-9]{1,3}", delay) and int(delay) <= 300:
+            wait = int(delay) + 1
+        else:
+            return response
+    print(f"Temporary source error. Retrying this download once in {wait} seconds.", flush=True)
     time.sleep(wait)
     return requests.get(url, timeout=30)
+
+
+def waiting_for_batch(event):
+    return (event.get("reason") == "Waiting for next bounded ingestion run"
+            and not event.get("requires_review") and bool(event.get("completion_url")))
 
 
 def ordered_candidates(candidates, pending, mode):
     """Carry deferred events past the daily search window. Fresh listings take precedence."""
     queued = {}
     if mode == "daily":
-        queued = {key: event for key, event in pending.items()
-                  if event.get("reason") == "Waiting for next bounded ingestion run"
-                  and not event.get("requires_review") and event.get("completion_url")}
+        queued = {key: event for key, event in pending.items() if waiting_for_batch(event)}
     queued.update({event["id"]: event for event in candidates})
     return sorted(queued.values(), key=lambda item: (item.get("date", ""), item["id"]))
 

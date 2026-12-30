@@ -44,3 +44,8 @@ jobs:
           PIPELINE_MODE: ${{ inputs.mode || 'daily' }}
           BATCH_SIZE: ${{ inputs.batch_size || '10' }}
         run: uv run --no-sync python -m optcg.features.run --mode "$PIPELINE_MODE" --max-new-events "$BATCH_SIZE" --publish
+      - name: Explain recovery after a failed update
+        if: failure()
+        run: |
+          echo "::error::Daily update failed. Check the first failing step before retrying."
+          echo "After fixing the cause, run **Daily features** in daily mode and look for the Hopsworks readback count. A failed readback can follow a successful write." >> "$GITHUB_STEP_SUMMARY"

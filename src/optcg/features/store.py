@@ -51,14 +51,32 @@ def connect():
         raise ValueError("A Hopsworks API key is required")
 
     import hopsworks
+    from hopsworks.client.exceptions import ProjectException, RestAPIError
 
-    return hopsworks.login(
-        host="eu-west.cloud.hopsworks.ai",
-        project="optcg_matchups",
-        api_key_value=key,
-        engine="python",
-        hostname_verification=True,
-    )
+    try:
+        return hopsworks.login(
+            host="eu-west.cloud.hopsworks.ai",
+            project="optcg_matchups",
+            api_key_value=key,
+            engine="python",
+            hostname_verification=True,
+        )
+    except (ProjectException, RestAPIError) as exc:
+        # The SDK wraps login failures in "Could not find project".
+        error = exc.__cause__ if isinstance(exc, ProjectException) else exc
+        if not isinstance(error, RestAPIError):
+            raise
+        if str(getattr(error, "error_code", "")) == "320014":
+            raise RuntimeError(
+                "Hopsworks API key expired (320014). Renew HOPSWORKS_API_KEY in GitHub "
+                "Actions secrets or your local environment, then rerun the failed job."
+            ) from None
+        if error.response.status_code in (401, 403):
+            raise RuntimeError(
+                f"Hopsworks denied access (HTTP {error.response.status_code}). "
+                "Check HOPSWORKS_API_KEY and its project permissions."
+            ) from None
+        raise
 
 
 def publish_frame(project, frame, name="match_features_smoke", version=1):

@@ -12,7 +12,7 @@ The project evaluates historical predictions. A live player app is planned for M
 
 | Stage | Code | Result |
 |---|---|---|
-| 1. Schedule | [Daily workflow](.github/workflows/features.yml) | GitHub Actions starts Python daily at 21:17 UTC. |
+| 1. Schedule | [Daily workflow](.github/workflows/features.yml) | GitHub Actions schedules the feature job daily at 21:17 UTC. Starts can be delayed. |
 | 2. Collect | [Feature pipeline](src/optcg/features/run.py) | Join Limitless pairings and standings, then merge eligible matches with saved history. |
 | 3. Calculate | [Feature calculations](src/optcg/features/compute.py) | Recalculate 12 features from the combined match history. Each result counts from the next date onwards. |
 | 4. Store | [Hopsworks](src/optcg/features/store.py) | Write one row per match and verify it by reading it back. |
@@ -113,12 +113,29 @@ each week. Missing periods stop the job before registration.
 In GitHub Actions, select **Matchup training** and choose a mode.
 
 - **prepare** checks the data without fitting a model.
+- **check-next** checks the upcoming Thursday run on Tuesday, Wednesday or
+  Thursday UTC, once the test week has ended. It reads the feature view,
+  checks all three periods and makes one prediction with the saved `best`
+  model. It never fits a model or changes the registry.
 - **train** compares the candidate with the current model and the simple rules.
 - **replay** compares weekly candidates with the original model on the same
   historical matches. Set `replay_from` to the first day of a month from
   July 2026 onwards, at least 32 days before the latest Tuesday cutoff.
   The [report](scripts/replay_report.py) groups weekly results by month and
   leaves the registry unchanged.
+
+## Checking a run
+
+In Actions, check the trigger as well as the result. A manual recovery can
+succeed while the scheduled run still shows a failure. The daily summary
+shows the verified row count, the latest match date and what remains queued.
+The weekly summary shows the split sizes and the verified model versions.
+
+If Hopsworks reports expired key 320014, replace the `HOPSWORKS_API_KEY`
+Actions secret. Recover **Daily features** first and confirm the readback.
+If training reached W&B, check the registry aliases before retrying.
+Run **train** only if needed, with initial registration off. Retrying on a
+later Thursday uses the new week's dates.
 
 ## Milestones
 

@@ -46,6 +46,7 @@ def matches(saved_source):
 
 
 def setup_run(tmp_path, monkeypatch, mode="backfill", publish=False):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     manifest = tmp_path / "approved.json"
     manifest.write_text(json.dumps([approval()]))
     monkeypatch.setattr(run, "APPROVED", manifest)
@@ -634,3 +635,69 @@ def test_only_known_small_events_skip_the_detail_check(tmp_path, monkeypatch):
     state = json.loads((data / "ingestion_state.json").read_text())
     assert [entry["id"] for entry in state["excluded"]] == [SECOND]
     assert [entry["id"] for entry in state["pending"]] == [unknown["id"]]
+
+
+def test_recovery_cannot_shrink_a_checkpoint_after_a_partial_write(tmp_path, monkeypatch):
+    setup_run(tmp_path, monkeypatch, publish=True)
+    state = {"approved": [approval(), {**approval(SECOND), "matches": 3}], "excluded": [], "pending": []}
+    _, uploads, published = fake_project(monkeypatch, pd.DataFrame(matches(source()) + matches(source(SECOND))),
+                                         resources={"Resources/optcg_ingestion_state_20261130T120000_1234abcd.json": state})
+    monkeypatch.setattr(run, "fetch_event", lambda event_id: source(event_id, tables=2))
+    with pytest.raises(ValueError, match="lost previously stored"):
+        run.main()
+    assert not uploads and not published
+
+
+@pytest.mark.parametrize("first", [run.requests.Timeout(), run.requests.ConnectionError(), 502, 503, 504])
+def test_retry_temporary_source_error_once(monkeypatch, first):
+    from unittest.mock import Mock
+
+    response = run.requests.Response()
+    response.status_code = 200
+    if isinstance(first, int):
+        code, first = first, run.requests.Response()
+        first.status_code = code
+    get, sleep = Mock(side_effect=[first, response]), Mock()
+    monkeypatch.setattr(run.requests, "get", get)
+    monkeypatch.setattr(run.time, "sleep", sleep)
+    assert run.get_with_retry("https://example.invalid") is response
+    sleep.assert_called_once_with(5)
+    assert get.call_count == 2
+
+
+def test_retry_does_not_loop_or_ignore_server_wait(monkeypatch):
+    from unittest.mock import Mock
+
+    sleep = Mock()
+    monkeypatch.setattr(run.time, "sleep", sleep)
+    for status in (400, 401, 403, 404, 503):
+        response = run.requests.Response()
+        response.status_code = status
+        if status == 503:
+            response.headers["Retry-After"] = "900"
+        get = Mock(return_value=response)
+        monkeypatch.setattr(run.requests, "get", get)
+        assert run.get_with_retry("https://example.invalid") is response
+        assert get.call_count == 1
+    sleep.assert_not_called()
+    for error, calls in [(run.requests.Timeout(), 2), (run.requests.exceptions.SSLError(), 1)]:
+        get = Mock(side_effect=error)
+        monkeypatch.setattr(run.requests, "get", get)
+        with pytest.raises(type(error)):
+            run.get_with_retry("https://example.invalid")
+        assert get.call_count == calls
+
+
+def test_daily_summary_counts_only_actual_retries(tmp_path, monkeypatch):
+    setup_run(tmp_path, monkeypatch, mode="daily", publish=True)
+    pending = [{"id": "3"*24}, {"id": "4"*24, "requires_review": True}]
+    fake_project(monkeypatch, pd.DataFrame(matches(source())), resources={
+        "Resources/optcg_pending_events_20261103T180000_1234abcd.json": pending,
+    })
+    candidates = [{"id": "5"*24, "completion_url": LISTING_URL}, {"id": "6"*24, "completion_url": LISTING_URL}]
+    monkeypatch.setattr(run, "completed_candidates", lambda *args: (candidates, []))
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--max-new-events", "1"])
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    run.main()
+    assert "1 queued for the next daily run, 2 flagged for review, 1 older" in summary.read_text()

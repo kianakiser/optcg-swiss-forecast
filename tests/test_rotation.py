@@ -100,3 +100,67 @@ def test_replay_matches_calendar_months_even_if_weeks_cross_boundaries():
     assert breakdown.groupby("month").matches.sum().to_dict() == {"2026-07": 50, "2026-08": 10}
     assert (breakdown["pair"] * breakdown["matches"]).sum() == pytest.approx(
         (scores["pair"] * scores["matches"]).sum())
+
+
+@pytest.mark.parametrize("today, cutoff", [
+    (date(2026, 12, 30), "2026-12-29"),
+    (date(2026, 12, 31), "2026-12-29"),
+    (date(2027, 1, 6), "2027-01-05"),
+])
+def test_check_next_reads_upcoming_data_and_model_without_training(tmp_path, monkeypatch, today, cutoff):
+    from unittest.mock import Mock
+    from optcg.training import run
+
+    dates = pd.date_range(end=pd.Timestamp(cutoff) - pd.Timedelta(days=1), periods=16)
+    rows = [dict(tournament_id=str(i), date=str(d.date()), phase=1, round=1, table=1,
+                 leader_1="A", leader_2="B", label=i % 2) for i, d in enumerate(dates)]
+    frame = prepare_frame(rows).assign(source_fetched_at=str(today))
+    read = Mock(return_value=(frame, {}))
+    saved = Mock()
+    monkeypatch.setattr(run, "connect", lambda: "project")
+    monkeypatch.setattr(run, "read_feature_view", read)
+    monkeypatch.setattr(run, "read_incumbent", lambda directory, initial: (saved, "saved:v0"))
+    monkeypatch.setattr(run, "track", lambda *a: pytest.fail("No writes during the check"))
+    monkeypatch.setattr(run, "train_run", lambda *a: pytest.fail("No training during the check"))
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    run.check_next(BASE, today)
+    read.assert_called_once_with("project", cutoff)
+    assert "label" not in saved.probabilities.call_args.args[0]
+    assert "Training: 2 matches" in summary.read_text()
+    assert "Test: 7 matches" in summary.read_text()
+    assert "Loaded best: saved:v0" in summary.read_text()
+
+
+def test_check_next_refuses_an_incomplete_test_week(monkeypatch):
+    from optcg.training import run
+
+    monkeypatch.setattr(run, "connect", lambda: pytest.fail("Too soon to check the next week"))
+    with pytest.raises(ValueError, match="incomplete"):
+        run.check_next(BASE, date(2027, 1, 1))
+
+
+def test_weekly_summary_is_written_only_after_registry_verification(tmp_path, monkeypatch):
+    from optcg.training import run
+    from optcg.training.model import MatchupModel
+
+    plan = weekly_protocol(BASE, date(2026, 12, 31))
+    rows = [dict(tournament_id=day, date=day, phase=1, round=1, table=i + 1,
+                 leader_1="A", leader_2="B", label=i % 2)
+            for day in ("2026-12-14", "2026-12-15", "2026-12-22") for i in range(4)]
+    frame = prepare_frame(rows).assign(source_fetched_at="2026-12-30")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(run, "read_incumbent", lambda *a: (MatchupModel("pair"), "saved:v0"))
+
+    def bad_alias(*args):
+        raise RuntimeError("registry mismatch")
+
+    monkeypatch.setattr(run, "track", bad_alias)
+    with pytest.raises(RuntimeError, match="registry mismatch"):
+        run.train_run(frame, {}, plan, tmp_path, True, False)
+    assert not summary.exists()
+    monkeypatch.setattr(run, "track", lambda *a: {"best_artifact": "saved:v0", "candidate_artifact": "new:v1"})
+    run.train_run(frame, {}, plan, tmp_path, True, False)
+    assert "4 training, 4 validation, 4 test" in summary.read_text()
+    assert "Verified best: saved:v0" in summary.read_text()

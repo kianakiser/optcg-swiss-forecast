@@ -56,3 +56,49 @@ def test_invalid_match_keys_stop_before_contacting_store(problem):
     with pytest.raises(ValueError, match="complete key"):
         publish_frame(project, frame)
     project.get_feature_store.assert_not_called()
+
+
+@pytest.mark.parametrize("wrapped, status, code, message", [
+    (True, 401, 320014, "expired"),
+    (False, 401, "320014", "expired"),
+    (True, 401, 123, "denied access"),
+    (False, 403, 456, "denied access"),
+])
+def test_login_diagnoses_access_errors_without_exposing_server_body(monkeypatch, wrapped, status, code, message):
+    import traceback
+    import hopsworks
+    from hopsworks.client.exceptions import ProjectException, RestAPIError
+    from unittest.mock import Mock
+
+    response = Mock(status_code=status, content=b"sensitive response")
+    response.json.return_value = {"errorCode": code}
+    error = RestAPIError("https://example.invalid", response)
+
+    def login(**kwargs):
+        if wrapped:
+            raise ProjectException("Could not find project") from error
+        raise error
+
+    monkeypatch.setenv("HOPSWORKS_API_KEY", "dummy-private-value")
+    monkeypatch.setattr(hopsworks, "login", login)
+    with pytest.raises(RuntimeError, match=message) as caught:
+        connect()
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert "HOPSWORKS_API_KEY" in rendered
+    assert "sensitive response" not in rendered
+    assert "dummy-private-value" not in rendered
+    assert "Could not find project" not in rendered
+    assert ("expired" in str(caught.value)) == (str(code) == "320014")
+
+
+def test_other_login_failures_are_not_reported_as_expiry(monkeypatch):
+    import hopsworks
+    from hopsworks.client.exceptions import ProjectException
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("HOPSWORKS_API_KEY", "dummy")
+    for error in [ProjectException("missing project"), TimeoutError("network timeout")]:
+        monkeypatch.setattr(hopsworks, "login", Mock(side_effect=error))
+        with pytest.raises(type(error)) as caught:
+            connect()
+        assert caught.value is error

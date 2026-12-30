@@ -1,11 +1,13 @@
 """Prepare or train the MS3 benchmark or a rotating weekly model."""
 
 import argparse
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import joblib
@@ -83,6 +85,13 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
         tracked = track(directory, report)
         save_json(directory / "tracking.json", tracked)
         print(json.dumps(tracked, sort_keys=True), flush=True)
+        if weekly and os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                print(f"### Weekly training · {selection}\n"
+                      f"- Validation starts {protocol['train_before']}. Test starts {protocol['validation_before']}.\n"
+                      f"- Matches: {len(train):,} training, {len(validation):,} validation, {len(test):,} test\n"
+                      f"- Verified best: {tracked['best_artifact']}\n"
+                      f"- Candidate: {tracked['candidate_artifact']}", file=summary)
     return report
 
 
@@ -90,6 +99,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--weekly", action="store_true", help="Rotate training, validation and test dates")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--check-next", action="store_true", help="Check the upcoming Thursday data and registry without training")
     parser.add_argument("--csv", type=Path, help="Use a local feature snapshot instead of Hopsworks")
     parser.add_argument("--output", type=Path, default=Path("models/ms3"))
     parser.add_argument("--track", action="store_true", help="Use the W&B project and model registry")
@@ -97,6 +107,11 @@ def main() -> None:
     args = parser.parse_args()
     protocol = read_protocol()
     cutoff = protocol["validation_before"]
+    if args.check_next:
+        if args.track or args.initial_registration or args.csv:
+            parser.error("--check-next reads the live feature view and cannot publish")
+        check_next(protocol, datetime.now(timezone.utc).date())
+        return
     if args.weekly:
         protocol = weekly_protocol(protocol, datetime.now(timezone.utc).date())
         cutoff = protocol["final_test_end_exclusive"]
@@ -115,6 +130,33 @@ def main() -> None:
                           "final_test_scored": False}, sort_keys=True))
         return
     train_run(frame, source, protocol, args.output, args.track, args.initial_registration)
+
+
+def check_next(base: dict, today: date) -> None:
+    """Check the Thursday run once its test week is complete. Never fit or register."""
+    thursday = today + timedelta(days=(3 - today.weekday()) % 7)
+    protocol = weekly_protocol(base, thursday)
+    cutoff = protocol["final_test_end_exclusive"]
+    if cutoff > today.isoformat():
+        raise ValueError(f"The next test week is incomplete. Check again from {cutoff} UTC.")
+    frame, _ = read_feature_view(connect(), cutoff)
+    train, validation, test = partitions(frame, protocol)
+    if set(train["label"].unique()) != {0, 1}:
+        raise ValueError("Training needs both winner labels")
+    lines = [f"Thursday {thursday} UTC. Data cutoff {cutoff} (exclusive)."]
+    for name, rows in (("Training", train), ("Validation", validation), ("Test", test)):
+        if not (rows["leader_1"] != rows["leader_2"]).any():
+            raise ValueError(f"{name} needs non-mirror matches")
+        lines.append(f"{name}: {len(rows)} matches in {rows['tournament_id'].nunique()} tournaments, "
+                     f"{rows['date'].min()} to {rows['date'].max()}.")
+    with TemporaryDirectory() as tmp:
+        model, version = read_incumbent(Path(tmp), initial=False)
+        model.probabilities(validation.drop(columns="label").head(1))
+    lines.append(f"Loaded best: {version}. Prediction check passed. No model fitted or published.")
+    print("\n".join(lines))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print("\n\n".join(lines), file=summary)
 
 
 if __name__ == "__main__":
