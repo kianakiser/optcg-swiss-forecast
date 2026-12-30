@@ -2,6 +2,7 @@
 
 [![Daily features](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/features.yml/badge.svg)](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/features.yml)
 [![Matchup training](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml/badge.svg)](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/training.yml)
+[![Forecast monitoring](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/monitor.yml/badge.svg)](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/monitor.yml)
 
 This HSLU MLOps project estimates the probability that the first Leader beats
 the second in a decided Swiss match. It uses completed individual Standard
@@ -225,6 +226,34 @@ In GitHub Actions, select **Matchup training** and choose a mode.
   July 2026 onwards, at least 32 days before the latest Tuesday cutoff.
   The [report](scripts/replay_report.py) groups weekly results by month and
   leaves the registry unchanged.
+
+## Forecast monitoring
+
+[Forecast monitoring](https://github.com/kianakiser/optcg-swiss-forecast/actions/workflows/monitor.yml)
+checks the [live service](scripts/check_service.py) daily at 12:23 UTC. It warns
+if the newest match is more than two days old, a refresh failed or the
+service last loaded its data over 35 minutes ago. A quiet tournament week
+can also explain older matches. An unavailable or invalid service fails the check.
+
+On Fridays and manual runs the [weekly report](scripts/monitor_report.py)
+also reads Hopsworks and the exact version marked `best` in W&B. Open the
+GitHub Actions run summary for the table and the private W&B link for the graphs.
+
+- [Prediction quality](src/optcg/monitoring.py) compares that version with
+  the Pair and Leader rules on the same Tuesday–Monday matches for eight
+  Thursday slots. Lower Brier scores are better. A warning appears if either
+  rule does better this week or model error rises above the match-weighted
+  average of the previous four weeks.
+- **Leader popularity** counts both sides of every match. A mirror contributes
+  two appearances for the same Leader. A change from 8% of appearances in
+  the prior four weeks to 13% this week triggers a warning. Five percentage
+  points in either direction is a practical alert threshold chosen for review.
+- **Limits**. The report uses recorded winners and the features calculated
+  for each historical match. Website requests have no known winner. It skips
+  model scores before a verified test period, leaves the original MS3 test
+  closed and omits scores for empty or mirror-only weeks. Late results can
+  change the history. A warning alone cannot establish that the relationship
+  between features and wins has changed. Monitoring never replaces the model.
 
 ## Checking a run
 

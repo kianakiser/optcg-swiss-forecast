@@ -1,0 +1,53 @@
+name: Forecast monitoring
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily service check. Friday also compares the last eight test weeks.
+    - cron: "23 12 * * 0-4,6"
+    - cron: "23 12 * * 5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forecast-monitoring
+  cancel-in-progress: false
+
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.health.outputs.model_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check the age of the live data and model
+        id: health
+        run: python3 scripts/check_service.py
+
+  weekly:
+    needs: service
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '23 12 * * 5')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.16"
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked --no-dev
+      - name: Compare the selected model and both rules on completed matches
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          SERVED_VERSION: ${{ needs.service.outputs.version }}
+        run: uv run --locked --no-dev --with wandb-workspaces==0.4.14 python scripts/monitor_report.py
