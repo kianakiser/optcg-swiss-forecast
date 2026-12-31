@@ -13,6 +13,9 @@ The [service status](https://optcg-leader-matchup-508975903855.europe-west6.run.
 the latest match date and the selected model version. The first visit after
 an idle period can take longer while the service loads both sources.
 
+**[Model comparisons and W&B results](docs/MODEL_RESULTS.md)** · See the scores,
+the model registry and eight weeks of monitoring without signing in.
+
 ## Follow one match
 
 | Stage | Code | Result |
@@ -236,8 +239,9 @@ service last loaded its data over 35 minutes ago. A quiet tournament week
 can also explain older matches. An unavailable or invalid service fails the check.
 
 On Fridays and manual runs the [weekly report](scripts/monitor_report.py)
-also reads Hopsworks and the exact version marked `best` in W&B. Open the
-GitHub Actions run summary for the table and the private W&B link for the graphs.
+also reads Hopsworks and the exact version marked `best` in W&B.
+The [public monitoring chart and scores](docs/MODEL_RESULTS.md#eight-weeks-of-monitoring)
+show the first report. The interactive W&B workspace requires project access.
 
 The [first eight-week comparison](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/52853638617)
 covers 3,406 matches in 20 tournaments from 27 October to 21 December 2026.

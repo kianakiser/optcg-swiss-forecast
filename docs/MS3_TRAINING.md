@@ -2,6 +2,9 @@
 
 This page records the fixed comparison submitted for MS3. The [current weekly job](../README.md#weekly-training-and-replay) moves the dates. Both use the same selection rule.
 
+[View the W&B run summaries and model registry without signing in](MODEL_RESULTS.md).
+Direct links to W&B below require project access.
+
 The label is 1 when the first listed player wins. Brier score is the average of
 `(predicted_probability - label)²` on physical matches. Lower is better. The
 50% rule scores 0.25 on every match. All five methods score the same validation
