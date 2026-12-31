@@ -123,9 +123,9 @@ Google Cloud Run serves the `inference` image in Zurich. It can scale down
 to zero while idle. The service reads the Hopsworks and W&B keys from
 Secret Manager. The runtime account can create new forecast records in a
 private Cloud Storage bucket. The browser sends only two Leader IDs.
-When a key changes, update the GitHub Actions secret and the corresponding
-Secret Manager version separately. Deploy a new Cloud Run revision with the
-new version and check the live service before retiring the old key.
+When an inference key changes, update Secret Manager and deploy a new Cloud Run
+revision with that version. Check the live service before retiring the old key.
+Keep the daily upload key out of Cloud Run.
 
 For a deployment check, open the page signed out, make one prediction and
 compare its forecast ID, probability and model version with the saved record.
@@ -270,8 +270,17 @@ succeed while the scheduled run still shows a failure. The daily summary
 shows the verified row count, the latest match date and what remains queued.
 The weekly summary shows the split sizes and the verified model versions.
 
-If Hopsworks reports expired key 320014, replace the `HOPSWORKS_API_KEY`
-Actions secret. Recover **Daily features** first and confirm the readback.
+If Hopsworks reports an expired key (320014), renew the secret for the affected job.
+
+- **Daily features** passes the Actions secret `HOPSWORKS_DAILY_API_KEY` to
+  Python as `HOPSWORKS_API_KEY`. The daily key has `PROJECT`, `DATASET_VIEW`,
+  `DATASET_CREATE`, `FEATURESTORE` and `JOB`. If reading works but uploading
+  the pending list fails with 403 and code 320004, check `DATASET_CREATE`.
+- **Matchup training** and **Forecast monitoring** use the separate
+  `HOPSWORKS_API_KEY` Actions secret to read the feature view.
+
+After changing a workflow, start **Daily features** on the current main branch
+in daily mode. Confirm the saved row count in the job summary.
 If training reached W&B, check the registry aliases before retrying.
 Run **train** only if needed, with initial registration off. Retrying on a
 later Thursday uses the new week's dates.

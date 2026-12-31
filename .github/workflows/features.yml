@@ -40,7 +40,7 @@ jobs:
       - run: uv sync --locked --no-dev
       - name: Refresh checked events and store their features
         env:
-          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_DAILY_API_KEY }}
           PIPELINE_MODE: ${{ inputs.mode || 'daily' }}
           BATCH_SIZE: ${{ inputs.batch_size || '10' }}
         run: uv run --no-sync python -m optcg.features.run --mode "$PIPELINE_MODE" --max-new-events "$BATCH_SIZE" --publish
@@ -48,4 +48,5 @@ jobs:
         if: failure()
         run: |
           echo "::error::Daily update failed. Check the first failing step before retrying."
+          echo "This job uses **HOPSWORKS_DAILY_API_KEY**. For an upload error 320004, check the DATASET_CREATE permission on that key." >> "$GITHUB_STEP_SUMMARY"
           echo "After fixing the cause, run **Daily features** in daily mode and look for the Hopsworks readback count. A failed readback can follow a successful write." >> "$GITHUB_STEP_SUMMARY"
