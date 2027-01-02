@@ -1,0 +1,93 @@
+name: Deploy matchup app
+
+on:
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: Send traffic to the new revision if the preview passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: matchup-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: europe-west6-docker.pkg.dev/optcg-mlops-hs26/app/leader-matchup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Require passing push checks on the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs"
+          result=$(gh api "$runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+          if [[ "$result" != success ]]; then
+            echo "::error::Wait for Checks on this commit to pass before deploying."
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.16"
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv sync --locked --no-dev
+
+      - name: Build the web app and check it offline
+        run: |
+          docker build --platform linux/amd64 --target inference -t "$IMAGE:$GITHUB_SHA" .
+          docker run --rm --network none "$IMAGE:$GITHUB_SHA" python -c \
+            'from optcg.inference.api import CARD_LABELS; assert CARD_LABELS'
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: "575.0.1"
+      - name: Request temporary Google access for this release
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: optcg-mlops-hs26
+          workload_identity_provider: projects/508975903855/locations/global/workloadIdentityPools/optcg-releases/providers/github
+          service_account: optcg-deploy@optcg-mlops-hs26.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 1200s
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Push the tested image and capture its digest
+        id: image
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -o pipefail
+          echo "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin europe-west6-docker.pkg.dev
+          trap 'docker logout europe-west6-docker.pkg.dev' EXIT
+          docker push "$IMAGE:$GITHUB_SHA" | tee "$RUNNER_TEMP/push.log"
+          digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the preview and optionally switch traffic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          PROMOTE: ${{ inputs.promote }}
+        run: uv run --no-sync python scripts/deploy.py

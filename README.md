@@ -18,6 +18,8 @@ the model registry and eight weeks of monitoring without signing in.
 
 ## Follow one match
 
+![Daily features go to Hopsworks. Thursday training selects a version in W&B. Cloud Run reads both, stores each forecast and returns the probability.](docs/matchup-pipeline.png)
+
 | Stage | Code | Result |
 |---|---|---|
 | 1. Schedule | [Daily workflow](.github/workflows/features.yml) | GitHub Actions schedules the feature job daily at 21:17 UTC. Starts can be delayed. |
@@ -65,10 +67,13 @@ after selection. The 0.0025 margin stays in the frozen MS3 benchmark.
 
 ## Run locally
 
-Use Python 3.12–3.14 and uv. From the repository root, install the locked
-dependencies and run the same tests as the [Checks workflow](.github/workflows/tests.yml).
+Use Python 3.12–3.14 and uv. These commands run the [tests](.github/workflows/tests.yml)
+without cloud credentials. To try a prediction without setting up accounts,
+use the live page above.
 
 ```sh
+git clone https://github.com/kianakiser/optcg-swiss-forecast.git
+cd optcg-swiss-forecast
 uv sync --locked
 uv run --locked pytest -q
 ```
@@ -130,10 +135,11 @@ When an inference key changes, update Secret Manager and deploy a new Cloud Run
 revision with that version. Check the live service before retiring the old key.
 Keep the daily upload key out of Cloud Run.
 
-For a deployment check, open the page signed out, make one prediction and
-compare its forecast ID, probability and model version with the saved record.
-The record also contains the 12 feature values and the date cutoff. Never put
-the keys, the raw history or a saved model in the image.
+The owner starts [Deploy matchup app](.github/workflows/deploy.yml) after
+Checks passes on main. It builds the image, tries a prediction on a preview
+and switches traffic only when requested. Each app refresh picks up the W&B
+selection independently, so Thursday training needs no app release.
+See [release checks and rollback](docs/DEPLOYMENT.md).
 
 ## Predict a new matchup locally
 
