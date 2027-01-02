@@ -1,16 +1,73 @@
 # Model comparisons and W&B results
 
-**31 December 2026 · The live app used v0.** W&B registered a new model,
-v3, on 30 December. Its improvement was too small to replace v0.
-All the scores and W&B screenshots below are available without signing in.
+**2 January 2027 · The live app uses v0.** On 31 December the scheduled job
+trained v4. It improved on v0 by 0.000081 on validation. The
+[replacement rule](../src/optcg/training/evaluate.py#L48-L60) requires at
+least 0.0025, so the W&B registry kept `best` on v0.
 
-## How the training pipeline chose between v0 and v3
+## Thursday training on 31 December
+
+[GitHub Actions](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/52985475967/attempts/1)
+trained v4 on 38,208 matches through 14 December. Each column compares
+the same matches. **Lower Brier scores are better.** The score measures
+the average squared difference between a predicted probability and the
+outcome (1 if the first Leader won, 0 otherwise).
+
+| Method | Validation, 15–21 Dec · 534 matches | Test, 22–28 Dec · 582 matches |
+|---|---:|---:|
+| Always 50% | 0.250000 | 0.250000 |
+| Leader rule | 0.249549 | 0.247100 |
+| Pair rule | 0.244567 | 0.242091 |
+| Saved model v0 | 0.242561 | 0.240756 |
+| New model v4 · 12 inputs | 0.242480 | **0.240573** |
+| Experiment · 10 inputs | **0.242354** | 0.240613 |
+
+The 10-input experiment left out the pair’s match count and smoothed win rate
+for the previous 28 days. It scored lowest on validation. Only the 12-input
+model could replace v0.
+The code [made the decision before testing](../src/optcg/training/run.py#L50-L80).
+Each week covered just three tournaments.
+
+W&B run `w5bym9xy` recorded `retain_incumbent` and verified the model versions.
+The [live service](https://optcg-leader-matchup-508975903855.europe-west6.run.app/health)
+loaded `optcg-boosted:v0` on 2 January. The scores here are available without
+a W&B account. The matches and model files stay private.
+
+## Eight weeks of monitoring
+
+The [1 January scheduled report](https://github.com/kianakiser/optcg-swiss-forecast/actions/runs/53192711002/attempts/1)
+compared v0 with two rules on **3,729 matches in 21 tournaments**.
+The Leader rule averages one Leader’s win rate and the other’s loss rate.
+The Pair rule also uses their direct results once they have met five times.
+Model v0 had the lowest error in five weeks, Pair in two and Leader in one.
+
+![Weekly Brier scores. Model v0 had the lowest error in the last three weeks.](evidence/weekly-brier-2026-12-28.svg)
+
+| Week ending in 2026 | Tournaments | Matches | v0 | Pair rule | Leader rule |
+|---|---:|---:|---:|---:|---:|
+| 9 Nov | 2 | 243 | **0.244162** | 0.244259 | 0.247181 |
+| 16 Nov | 2 | 421 | 0.250376 | 0.249355 | **0.249229** |
+| 23 Nov | 3 | 586 | **0.246675** | 0.247024 | 0.248413 |
+| 30 Nov | 2 | 312 | 0.249346 | **0.248133** | 0.250395 |
+| 7 Dec | 3 | 499 | 0.250001 | **0.249077** | 0.250672 |
+| 14 Dec | 3 | 552 | **0.245423** | 0.245555 | 0.249039 |
+| 21 Dec | 3 | 534 | **0.242561** | 0.244567 | 0.249549 |
+| 28 Dec | 3 | 582 | **0.240756** | 0.242091 | 0.247100 |
+
+W&B run `54cexl25` recorded the eight weekly comparisons. The graph
+redraws its scores. Each week uses the same saved model and completed
+tournament matches. A forecast requested on the website has no known winner.
+
+On 22–28 December, ST38-001 accounted for 13.75% of Leader appearances,
+up from 3.53% over the previous four weeks. That change in popularity
+alone cannot tell us whether the same matchup has become harder to predict.
+The [monitoring code](../src/optcg/monitoring.py#L48-L107) also checks
+the prediction errors. Neither check triggered a warning that week.
+
+## Earlier evidence · 30 December recovery
 
 The 30 December run recovered the missed 24 December training job.
-It trained on 37,656 matches through 7 December. Every method in a column
-faced the same matches. **Lower Brier scores are better.** A Brier score
-measures the average squared difference between the forecast and the outcome
-(1 if the first Leader won, 0 otherwise).
+It trained v3 on 37,656 matches through 7 December.
 
 | Method | Validation, 8–14 Dec · 552 matches | Test, 15–21 Dec · 534 matches |
 |---|---:|---:|
@@ -20,10 +77,6 @@ measures the average squared difference between the forecast and the outcome
 | Saved model v0 | 0.245423 | 0.242561 |
 | New model v3 · 12 inputs | 0.245088 | 0.242592 |
 | Experiment · 10 inputs | **0.244711** | **0.242451** |
-
-The **Leader rule** averages the first Leader's win rate and the second
-Leader's loss rate. The **Pair rule** also counts their direct meetings
-once they have played at least five times.
 
 **Why v0 stayed.** On validation, v3 beat all three rules and improved on
 the Leader rule by 0.003951. It improved on v0 by only 0.0003345.
@@ -48,10 +101,10 @@ The table above uses <code>brier</code> for all matches. The extra
 
 </details>
 
-## W&B model registry
+## W&B model registry before the 31 December training run
 
 The app asks W&B for the version marked `best`. In this snapshot,
-`best` points to v0. The newest version, v3, carries `candidate` and `latest`.
+`best` points to v0. At the time of the screenshot, v3 carried `candidate` and `latest`.
 
 ![W&B optcg-matchups registry on 31 December with best on v0 and candidate and latest on v3](evidence/wandb-registry-2026-12-31.jpg)
 
@@ -60,10 +113,10 @@ reported a `model_version` ending in `optcg-boosted:v0` at the 31 December check
 The version can change after a later training run and service refresh.
 
 <details>
-<summary>All four registered versions · run screenshots, dates and decisions</summary>
+<summary>Versions v0–v3 · run screenshots, dates and decisions</summary>
 
 Each run ID opens its W&B screenshot. The two November runs used the same
-fixed data. The December runs moved the dates forward by a week.
+fixed data. The December runs used moving dates.
 
 | Run date | W&B run | Candidate | Validation period | Training rows | Decision |
 |---|---|---|---|---:|---|
@@ -73,7 +126,7 @@ fixed data. The December runs moved the dates forward by a week.
 | 30 Dec | [a7zllnhd](evidence/wandb-a7zllnhd.jpg) | v3 | 8–14 Dec | 37,656 | Gain below 0.0025, kept v0 |
 
 The November runs used [commit 45376c0](https://github.com/kianakiser/optcg-swiss-forecast/tree/45376c0047b0678a708ebbabb30dd74febba9428).
-The two December runs used [commit 51f1372](https://github.com/kianakiser/optcg-swiss-forecast/tree/51f1372293cefcdffae0cac19cab27407bca31f5)
+The 17 and 30 December runs used [commit 51f1372](https://github.com/kianakiser/optcg-swiss-forecast/tree/51f1372293cefcdffae0cac19cab27407bca31f5)
 with Hopsworks training datasets v14 and v15 respectively.
 [W&B tracking](../src/optcg/training/tracking.py#L51-L103) records scores,
 saves versions and verifies the aliases after registration.
@@ -100,7 +153,7 @@ for how they move.
 
 </details>
 
-## Eight weeks of monitoring
+## First monitoring report · 30 December
 
 The 30 December monitoring report scored **one saved model, v0**, on 3,406
 completed matches from 20 tournaments. It had the lowest error in five weeks.

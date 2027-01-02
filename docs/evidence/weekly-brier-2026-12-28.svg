@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 405" width="930" height="405" role="img" aria-labelledby="title desc">
+<title id="title">Weekly Brier scores through 28 December 2026</title>
+<desc id="desc">The saved model scored lowest in five of eight weeks, Pair in two and Leader in one. The accompanying table gives the scores for all 3,729 matches.</desc>
+<rect width="930" height="405" fill="#fffdf7" rx="12"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#173947">
+<text x="30" y="39" font-size="22" font-weight="bold">Brier score by week</text>
+<text x="30" y="66">Lower scores are better</text>
+<path d="M82 323.0 H898" stroke="#ccdad7"/><text x="68" y="328.0" text-anchor="end">0.240</text>
+<path d="M82 284.0 H898" stroke="#ccdad7"/><text x="68" y="289.0" text-anchor="end">0.242</text>
+<path d="M82 245.0 H898" stroke="#ccdad7"/><text x="68" y="250.0" text-anchor="end">0.244</text>
+<path d="M82 206.0 H898" stroke="#ccdad7"/><text x="68" y="211.0" text-anchor="end">0.246</text>
+<path d="M82 167.0 H898" stroke="#ccdad7"/><text x="68" y="172.0" text-anchor="end">0.248</text>
+<path d="M82 128.0 H898" stroke="#ccdad7"/><text x="68" y="133.0" text-anchor="end">0.250</text>
+<text x="92" y="354" text-anchor="middle">9 Nov</text>
+<text x="204" y="354" text-anchor="middle">16 Nov</text>
+<text x="316" y="354" text-anchor="middle">23 Nov</text>
+<text x="428" y="354" text-anchor="middle">30 Nov</text>
+<text x="540" y="354" text-anchor="middle">7 Dec</text>
+<text x="652" y="354" text-anchor="middle">14 Dec</text>
+<text x="764" y="354" text-anchor="middle">21 Dec</text>
+<text x="876" y="354" text-anchor="middle">28 Dec</text>
+<text x="486" y="388" text-anchor="middle" fill="#466369">Week ending in 2026</text>
+<g fill="#7450a6" stroke="#7450a6" stroke-width="3" stroke-linecap="round">
+<path d="M751 39 h39" stroke-dasharray="2 6"/><text x="802" y="44" font-weight="bold" stroke="none">Leader rule</text>
+<polyline points="92,182.97 204,143.03 316,158.95 428,120.30 540,114.90 652,146.74 764,136.79 876,184.55" fill="none" stroke-dasharray="2 6"/>
+<g transform="translate(770 39.00)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(92 182.97)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(204 143.03)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(316 158.95)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(428 120.30)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(540 114.90)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(652 146.74)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(764 136.79)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+<g transform="translate(876 184.55)" stroke="none"><path d="M0 -6 l6 11 h-12 z" fill="#7450a6"/></g>
+</g>
+<g fill="#b65317" stroke="#b65317" stroke-width="3" stroke-linecap="round">
+<path d="M597 39 h39" stroke-dasharray="9 5"/><text x="648" y="44" font-weight="bold" stroke="none">Pair rule</text>
+<polyline points="92,239.95 204,140.58 316,186.03 428,164.41 540,146.00 652,214.68 764,233.94 876,282.23" fill="none" stroke-dasharray="9 5"/>
+<g transform="translate(616 39.00)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(92 239.95)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(204 140.58)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(316 186.03)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(428 164.41)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(540 146.00)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(652 214.68)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(764 233.94)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+<g transform="translate(876 282.23)" stroke="none"><rect x="-5" y="-5" width="10" height="10" fill="#fffdf7" stroke="#b65317" stroke-width="2.7"/></g>
+</g>
+<g fill="#006962" stroke="#006962" stroke-width="3" stroke-linecap="round">
+<path d="M436 39 h39" stroke-dasharray="none"/><text x="487" y="44" font-weight="bold" stroke="none">Model v0</text>
+<polyline points="92,241.84 204,120.67 316,192.84 428,140.75 540,127.98 652,217.25 764,273.06 876,308.26" fill="none" stroke-dasharray="none"/>
+<g transform="translate(455 39.00)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(92 241.84)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(204 120.67)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(316 192.84)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(428 140.75)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(540 127.98)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(652 217.25)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(764 273.06)" stroke="none"><circle r="5" fill="#006962"/></g>
+<g transform="translate(876 308.26)" stroke="none"><circle r="5" fill="#006962"/></g>
+</g>
+</g></svg>
