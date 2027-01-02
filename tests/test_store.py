@@ -64,7 +64,10 @@ def test_invalid_match_keys_stop_before_contacting_store(problem):
     (True, 401, 123, "denied access"),
     (False, 403, 456, "denied access"),
 ])
-def test_login_diagnoses_access_errors_without_exposing_server_body(monkeypatch, wrapped, status, code, message):
+@pytest.mark.parametrize("workflow, secret", [("Daily features", "HOPSWORKS_DAILY_API_KEY"),
+                                              ("Matchup training", "HOPSWORKS_API_KEY")])
+def test_login_diagnoses_access_errors_without_exposing_server_body(monkeypatch, wrapped, status, code,
+                                                                    message, workflow, secret):
     import traceback
     import hopsworks
     from hopsworks.client.exceptions import ProjectException, RestAPIError
@@ -80,11 +83,12 @@ def test_login_diagnoses_access_errors_without_exposing_server_body(monkeypatch,
         raise error
 
     monkeypatch.setenv("HOPSWORKS_API_KEY", "dummy-private-value")
+    monkeypatch.setenv("GITHUB_WORKFLOW", workflow)
     monkeypatch.setattr(hopsworks, "login", login)
     with pytest.raises(RuntimeError, match=message) as caught:
         connect()
     rendered = "".join(traceback.format_exception(caught.value))
-    assert "HOPSWORKS_API_KEY" in rendered
+    assert secret in rendered
     assert "sensitive response" not in rendered
     assert "dummy-private-value" not in rendered
     assert "Could not find project" not in rendered

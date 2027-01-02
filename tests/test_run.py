@@ -329,7 +329,22 @@ def test_published_backfill_leaves_pending_queue_alone(tmp_path, monkeypatch):
     run.main()
     assert pending_path.read_bytes() == original
     assert project.get_dataset_api().listings == [("Resources", 0, 1000)]
-    assert len(uploads) == 2 and Path(uploads[0][0]).name.startswith("optcg_source_snapshot_")
+    assert len(uploads) == 3 and Path(uploads[0][0]).name.startswith("optcg_source_snapshot_")
+    assert Path(uploads[-1][0]).name.startswith("optcg_verified_")
+
+
+def test_receipt_failure_explains_that_rows_already_passed_readback(tmp_path, monkeypatch):
+    data = setup_run(tmp_path, monkeypatch, publish=True)
+    run.save_json(source(), data / "source_cache" / f"{FIRST}.json")
+    _, _, published = fake_project(monkeypatch)
+
+    def unavailable(*args):
+        assert len(published) == 1
+        raise OSError("Unavailable")
+
+    monkeypatch.setattr(run, "record_readback", unavailable)
+    with pytest.raises(RuntimeError, match="Rows passed Hopsworks readback"):
+        run.main()
 
 
 @pytest.mark.parametrize("change", ["different_event", "naive_time"])
@@ -493,10 +508,11 @@ def test_failed_admission_or_publish_does_not_advance_local_history(tmp_path, mo
     run.save_json(source(), data / 'source_cache' / f'{FIRST}.json')
     write_features(matches(source()), data / 'history.csv')
     before = (data / 'history.csv').read_bytes()
-    fake_project(monkeypatch, pd.DataFrame(matches(source())))
+    _, uploads, _ = fake_project(monkeypatch, pd.DataFrame(matches(source())))
     monkeypatch.setattr(run, 'publish_frame', lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('write failed')))
     with pytest.raises(RuntimeError, match='write failed'):
         run.main()
+    assert not any('optcg_verified_' in path for path, *_ in uploads)
     assert (data / 'history.csv').read_bytes() == before
     assert not (data / 'ingestion_state.json').exists()
 

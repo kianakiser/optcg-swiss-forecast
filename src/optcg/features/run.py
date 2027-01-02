@@ -19,6 +19,7 @@ from uuid import uuid4
 import requests
 
 from optcg.features.discover import completed_candidates
+from optcg.features.availability import record_readback
 from optcg.features.admission import decide
 from optcg.features.ingest_one import API, EARLIEST_DATE, MIN_PLAYERS, build_rows
 from optcg.features.prepare import read_matches, write_features
@@ -263,6 +264,7 @@ def main() -> None:
         raise ValueError("Stored history includes an event removed from the approved list; review before proceeding")
 
     processed = Counter(row["tournament_id"] for row in history)
+    previous_count = len(history)
     for event in events:
         event_id = event["id"]
         if (event_id in processed and processed[event_id] == event.get("matches", processed[event_id])
@@ -375,6 +377,12 @@ def main() -> None:
         save_json(state, checkpoint)
         project.get_dataset_api().upload(str(checkpoint), "Resources", overwrite=False)
         publish_frame(project, frame, GROUP, version=GROUP_VERSION)
+        try:
+            receipt = record_readback(project.get_dataset_api(), frame, run_id, os.getenv("GITHUB_SHA"))
+        except Exception as error:
+            raise RuntimeError("Rows passed Hopsworks readback but saving the verification receipt failed. "
+                               "Check Resources before retrying. A retry will have its own time.") from error
+        print(f"Verified history at {receipt['verified_at']}. Match count change {len(frame) - previous_count:+d}.")
     save_json(state, state_path)
     save_json(pending, pending_path)
     write_features(history, history_path)
@@ -383,6 +391,9 @@ def main() -> None:
     if project is not None and os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             print(f"### Hopsworks verified · {len(frame):,} matches in {len(counts):,} tournaments\n"
+                  f"- Verified readback (UTC): {receipt['verified_at']}\n"
+                  f"- Net change since loading history: {len(frame) - previous_count:+d} matches\n"
+                  f"- Completed listings: {len(pages)} pages, {len(candidates)} distinct events\n"
                   f"- Latest match date: {max(frame['date'])}\n"
                   f"- Newly assessed tournaments: {count} of {args.max_new_events} allowed\n"
                   f"- {queue}", file=summary)

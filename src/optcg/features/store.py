@@ -66,15 +66,17 @@ def connect():
         error = exc.__cause__ if isinstance(exc, ProjectException) else exc
         if not isinstance(error, RestAPIError):
             raise
+        secret = ("HOPSWORKS_DAILY_API_KEY" if os.getenv("GITHUB_WORKFLOW") == "Daily features"
+                  else "HOPSWORKS_API_KEY")
         if str(getattr(error, "error_code", "")) == "320014":
             raise RuntimeError(
-                "Hopsworks API key expired (320014). Renew HOPSWORKS_API_KEY in GitHub "
+                f"Hopsworks API key expired (320014). Renew {secret} in GitHub "
                 "Actions secrets or your local environment, then rerun the failed job."
             ) from None
         if error.response.status_code in (401, 403):
             raise RuntimeError(
                 f"Hopsworks denied access (HTTP {error.response.status_code}). "
-                "Check HOPSWORKS_API_KEY and its project permissions."
+                f"Check {secret} and its project permissions."
             ) from None
         raise
 

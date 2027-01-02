@@ -2,9 +2,15 @@ name: Forecast monitoring
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_report:
+        description: Also publish the completed weekly comparison to W&B
+        type: boolean
+        default: false
   schedule:
-    # Daily service check. Friday also compares the last eight test weeks.
-    - cron: "23 12 * * 0-4,6"
+    # Wednesday checks Thursday's inputs. Friday publishes the eight-week report.
+    - cron: "23 12 * * 0-2,4,6"
+    - cron: "23 12 * * 3"
     - cron: "23 12 * * 5"
 
 permissions:
@@ -15,6 +21,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  schedule:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      ready: ${{ steps.jobs.outputs.training_ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check scheduled training and daily runs without starting them
+        id: jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_schedule.py
+
+  requests:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: "575.0.1"
+      - name: Request temporary read access to Cloud Run request logs
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: optcg-mlops-hs26
+          workload_identity_provider: projects/508975903855/locations/global/workloadIdentityPools/optcg-monitor/providers/github
+          service_account: optcg-monitor@optcg-mlops-hs26.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Report public prediction counts, failures and response times
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/monitor_requests.py
+
   service:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -28,11 +82,9 @@ jobs:
         id: health
         run: python3 scripts/check_service.py
 
-  weekly:
-    needs: service
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.schedule == '23 12 * * 5')
+  history:
+    needs: [service, schedule]
+    if: "!cancelled() && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -45,7 +97,36 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --locked --no-dev
+      - name: Check the next training split and saved model without training
+        if: ${{ !cancelled() && github.event.schedule == '23 12 * * 3' }}
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        run: |
+          if [[ "$(date -u +%u)" == 3 ]]; then
+            uv run --no-sync python -m optcg.training.run --check-next
+          else
+            echo "::warning::The Wednesday check arrived late. Inspect Thursday training directly."
+          fi
+      - name: Verify the latest readback and compare only after scheduled training
+        if: ${{ !cancelled() }}
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          READY: ${{ needs.schedule.outputs.ready }}
+        run: |
+          args=()
+          if [[ "$READY" == true ]]; then args+=(--compare); fi
+          uv run --no-sync python scripts/check_history.py "${args[@]}"
+      - name: Check the public version against W&B and Hopsworks
+        if: ${{ !cancelled() && needs.service.result == 'success' && needs.schedule.outputs.ready == 'true' }}
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        run: uv run --no-sync python scripts/check_serving.py
       - name: Compare the selected model and both rules on completed matches
+        if: >-
+          success() && needs.schedule.outputs.ready == 'true' &&
+          (inputs.publish_report || github.event.schedule == '23 12 * * 5')
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}

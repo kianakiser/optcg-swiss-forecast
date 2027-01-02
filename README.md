@@ -326,8 +326,34 @@ if the newest match is more than two days old, a refresh failed or the
 service last loaded its data over 35 minutes ago. A quiet tournament week
 can also explain older matches. An unavailable or invalid service fails the check.
 
-On Fridays and manual runs the [weekly report](scripts/monitor_report.py)
-also reads Hopsworks and the exact version marked `best` in W&B.
+The same workflow checks three things in the Actions summary.
+
+- [Scheduled jobs](scripts/check_schedule.py). A failed run is reported immediately
+  when checked. A missing or unfinished run gets 12 hours for GitHub delays.
+  Manual runs are listed separately in Actions and cannot clear a missed schedule.
+  On Wednesday the workflow also checks that Thursday's data splits contain usable
+  matches and the saved model can predict. It never fits or publishes a model.
+- [Verified history](scripts/check_history.py). After each successful write and
+  readback, the daily job saves a [receipt](src/optcg/features/availability.py)
+  in Hopsworks Resources. It records the UTC time and a fingerprint of each
+  tournament's results. A mismatch fails the check. A gap over 36 hours raises
+  a warning even if the latest match date looks recent.
+- [Public predictions](scripts/monitor_requests.py). A separate read-only identity
+  reads a Cloud Logging view limited to Cloud Run request logs. The summary shows
+  counts, HTTP errors and response times per revision over 24 hours. It includes
+  automated checks and excludes previews. No raw requests appear in the summary.
+
+After the scheduled training succeeds, the workflow compares the Pair rule on
+the same completed matches twice. Once it uses earlier match dates, then it
+uses only results verified before midnight UTC at the start of each match day.
+It skips dates without a usable receipt, changed history it cannot reconstruct,
+and Leaders missing from that history. This measures how late data can affect a
+replay. It cannot tell us when Limitless posted a result or when a visitor saw it.
+These scores never enter model selection.
+
+On Fridays the [weekly report](scripts/monitor_report.py) also reads Hopsworks
+and the exact version marked `best` in W&B. A manual check leaves W&B unchanged
+unless the operator selects **Also publish the completed weekly comparison**.
 The [public monitoring chart and scores](docs/MODEL_RESULTS.md#eight-weeks-of-monitoring)
 show the first report. The interactive W&B workspace requires project access.
 
