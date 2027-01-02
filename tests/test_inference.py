@@ -55,11 +55,24 @@ def test_live_startup_loads_both_once_and_persists_each_request(tmp_path, monkey
     path = tmp_path / "log.sqlite3"
     with TestClient(create_app(log_path=path)) as client:
         assert client.get("/").status_code == 200
-        assert client.get("/leaders").json()["leaders"] == ["OP01-001", "OP02-002", "ST01-003"]
+        monkeypatch.setattr(api, "CARD_LABELS", {
+            "OP01-001": {"name": "Roronoa Zoro", "colors": "Red"},
+            "OP02-002": {"name": "Monkey.D.Garp", "colors": "Red/Black"},
+            "OP99-099": {"name": "Unplayed card", "colors": "Red"},
+        })
+        choices = client.get("/leaders").json()
+        # Names and colours help pick a card. Only IDs from match history are eligible.
+        assert choices["leaders"] == ["OP01-001", "OP02-002", "ST01-003"]
+        assert choices["cards"]["OP01-001"] == {"name": "Roronoa Zoro", "colors": "Red"}
+        assert set(choices["cards"]) == {"OP01-001", "OP02-002"}
+        assert not path.exists()
         assert client.get("/health").json()["model_version"] == VERSION
         first = client.post("/predict", json=PAIR).json()
         reverse = client.post("/predict", json=dict(zip(PAIR, reversed(PAIR.values())))).json()
         assert first["forecast_id"] != reverse["forecast_id"]
+        assert first["model_version"] == VERSION
+        assert datetime.fromisoformat(first["predicted_at"]).tzinfo == UTC
+        assert first["as_of"] == today.isoformat()
         assert first["direct_matches"] == first["recent_direct_matches"] == 6
         assert first["probability"] == pytest.approx((5 + 64 * (5/7 + 5/6) / 2) / 70)
         assert first["probability"] + reverse["probability"] == pytest.approx(1)

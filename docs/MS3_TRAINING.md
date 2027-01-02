@@ -1,6 +1,6 @@
 # MS3 training benchmark
 
-This page records the fixed comparison submitted for MS3. The [current weekly job](../README.md#weekly-training-and-replay) moves the dates. Both use the same selection rule.
+This page records the fixed comparison submitted for MS3. The [weekly job](../README.md#weekly-training-and-replay) moves the dates and compares 12 weeks of validation tournaments. The fixed 0.0025 margin below belongs to the MS3 benchmark.
 
 [View the W&B run summaries and model registry without signing in](MODEL_RESULTS.md).
 Direct links to W&B below require project access.

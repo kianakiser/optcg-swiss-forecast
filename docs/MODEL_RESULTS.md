@@ -2,8 +2,12 @@
 
 **2 January 2027 · The live app uses v0.** On 31 December the scheduled job
 trained v4. It improved on v0 by 0.000081 on validation. The
-[replacement rule](../src/optcg/training/evaluate.py#L48-L60) requires at
+[December replacement rule](../src/optcg/training/evaluate.py#L48-L60) required at
 least 0.0025, so the W&B registry kept `best` on v0.
+
+The [new weekly comparison](../README.md#weekly-training-and-replay) uses
+12 weeks of validation matches. It can select the Pair rule or a trained
+model. The December scores below describe the earlier runs.
 
 ## Thursday training on 31 December
 
@@ -80,7 +84,7 @@ It trained v3 on 37,656 matches through 7 December.
 
 **Why v0 stayed.** On validation, v3 beat all three rules and improved on
 the Leader rule by 0.003951. It improved on v0 by only 0.0003345.
-The [selection rule](../src/optcg/training/evaluate.py#L48-L60) requires a
+The [December selection rule](../src/optcg/training/evaluate.py#L48-L60) required a
 gain of at least 0.0025 over both the Leader rule and the saved model.
 The code uses the unrounded scores and [chooses before testing](../src/optcg/training/run.py#L50-L80).
 
@@ -128,7 +132,7 @@ fixed data. The December runs used moving dates.
 The November runs used [commit 45376c0](https://github.com/kianakiser/optcg-swiss-forecast/tree/45376c0047b0678a708ebbabb30dd74febba9428).
 The 17 and 30 December runs used [commit 51f1372](https://github.com/kianakiser/optcg-swiss-forecast/tree/51f1372293cefcdffae0cac19cab27407bca31f5)
 with Hopsworks training datasets v14 and v15 respectively.
-[W&B tracking](../src/optcg/training/tracking.py#L51-L103) records scores,
+[W&B tracking](../src/optcg/training/tracking.py#L81-L158) records scores,
 saves versions and verifies the aliases after registration.
 
 **Earlier comparisons.** Read down a column to compare like with like.

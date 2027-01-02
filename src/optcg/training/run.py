@@ -16,6 +16,7 @@ import pandas as pd
 from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view, split_by_date, validate_frame
 from optcg.training.evaluate import evaluate, select_model
+from optcg.training.promotion import select_weekly
 from optcg.training.rotation import partitions, read_protocol, test_scores, weekly_protocol
 from optcg.training.tracking import read_incumbent, track
 
@@ -33,8 +34,10 @@ def save_json(path: Path, value: dict) -> None:
 
 def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
               tracking: bool, initial: bool) -> dict:
-    frame = frame.sort_values(["date"] + KEYS).reset_index(drop=True)
     weekly = protocol.get("rotation") == "weekly"
+    if weekly and tracking and protocol["train_before"] < read_protocol()["final_test_end_exclusive"]:
+        raise ValueError("Weekly promotion requires validation dates after the MS3 test")
+    frame = frame.sort_values(["date"] + KEYS).reset_index(drop=True)
     if weekly:
         train, validation, test = partitions(frame, protocol)
     else:
@@ -47,9 +50,16 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
     directory = output / run_id
     directory.mkdir(parents=True, mode=0o700, exist_ok=False)
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    incumbent, incumbent_version = read_incumbent(directory, initial) if tracking else (None, None)
+    incumbent, incumbent_version = None, None
+    if tracking:
+        incumbent, incumbent_version = read_incumbent(
+            directory, initial, validation_start=protocol["train_before"] if weekly else None)
     models, scores, predictions, by_event = evaluate(train, validation, incumbent)
-    chosen, selection = select_model(scores, protocol["practical_gain_over_leader"])
+    if weekly:
+        decision = select_weekly(by_event, incumbent.kind if incumbent else None)
+        chosen, selection = decision["chosen_model"], decision["selection"]
+    else:
+        chosen, selection = select_model(scores, protocol["practical_gain_over_leader"])
 
     snapshot = directory / "dataset.csv"
     frame.reindex(sorted(frame.columns), axis=1).to_csv(snapshot, index=False)
@@ -63,7 +73,8 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
     save_json(directory / "protocol.json", protocol)
     predictions.to_csv(directory / "predictions.csv", index=False)
     by_event.to_csv(directory / "per_event.csv", index=False)
-    for name in dict.fromkeys(["boosted", chosen]):
+    candidates = ["boosted", "pair"] if weekly else ["boosted", chosen]
+    for name in dict.fromkeys(candidates):
         if name != "incumbent":
             joblib.dump(models[name], directory / f"{name}.joblib")
 
@@ -76,6 +87,7 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
               "recent_pair_brier_gain": scores["boosted_without_recent_pair"]["brier"] - scores["boosted"]["brier"],
               "leader_brier_gain": scores["leader"]["brier"] - scores["boosted"]["brier"]}
     if weekly:
+        report.update(decision)
         report["test"] = coverage(test)
         report["test_scores"] = test_scores(models, chosen, test)
     save_json(directory / "metrics.json", report)
@@ -91,7 +103,16 @@ def train_run(frame: pd.DataFrame, source: dict, protocol: dict, output: Path,
                       f"- Validation starts {protocol['train_before']}. Test starts {protocol['validation_before']}.\n"
                       f"- Matches: {len(train):,} training, {len(validation):,} validation, {len(test):,} test\n"
                       f"- Verified best: {tracked['best_artifact']}\n"
-                      f"- Candidate: {tracked['candidate_artifact']}", file=summary)
+                      f"- New model: {tracked['candidate_artifact']}\n"
+                      f"- Pair rule: {tracked['pair_candidate_artifact']}\n"
+                      f"- {report['selection_reason']}\n"
+                      f"- Validation Brier (lower is better): " + ", ".join(
+                          f"{name} {scores[name]['brier']:.6f}"
+                          for name in ("boosted", "incumbent", "pair") if name in scores), file=summary)
+                for name, interval in report["uncertainty"].items():
+                    low, high = interval["lower"], interval["upper"]
+                    bounds = f"[{low:+.6f}, {high:+.6f}]" if low is not None else "unavailable"
+                    print(f"- {name.replace('_', ' ')} · 95% interval {bounds}", file=summary)
     return report
 
 
@@ -150,7 +171,7 @@ def check_next(base: dict, today: date) -> None:
         lines.append(f"{name}: {len(rows)} matches in {rows['tournament_id'].nunique()} tournaments, "
                      f"{rows['date'].min()} to {rows['date'].max()}.")
     with TemporaryDirectory() as tmp:
-        model, version = read_incumbent(Path(tmp), initial=False)
+        model, version = read_incumbent(Path(tmp), initial=False, validation_start=protocol["train_before"])
         model.probabilities(validation.drop(columns="label").head(1))
     lines.append(f"Loaded best: {version}. Prediction check passed. No model fitted or published.")
     print("\n".join(lines))

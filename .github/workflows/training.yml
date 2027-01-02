@@ -5,7 +5,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [prepare, train, replay, check-next]
+        options: [prepare, train, replay, check-next, check-serving]
         default: prepare
       replay_from:
         description: First test month for a historical replay (YYYY-MM-01)
@@ -69,6 +69,13 @@ jobs:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: uv run --locked --no-dev --with wandb-workspaces==0.4.14 python scripts/replay_report.py
 
+      - name: Check the live version and Pair on current match history
+        if: inputs.mode == 'check-serving'
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        run: uv run --no-sync python scripts/check_serving.py
+
       - name: Check the upcoming Thursday data and saved model without training
         if: inputs.mode == 'check-next'
         env:
@@ -80,4 +87,4 @@ jobs:
         if: failure() && (github.event_name == 'schedule' || inputs.mode == 'train')
         run: |
           echo "::error::Training failed. Check the first failing step before retrying."
-          echo "Verify the last daily update. If registration started, inspect **best** and **candidate** in W&B before retrying. A retry on a new Thursday moves the dates." >> "$GITHUB_STEP_SUMMARY"
+          echo "Verify the last daily update. If registration started, inspect **best**, **candidate** and **pair-candidate** in W&B before retrying. A retry on a new Thursday moves the dates." >> "$GITHUB_STEP_SUMMARY"

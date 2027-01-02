@@ -24,7 +24,7 @@ the model registry and eight weeks of monitoring without signing in.
 | 2. Collect | [Feature pipeline](src/optcg/features/run.py) | Join Limitless pairings and standings, then merge eligible matches with saved history. |
 | 3. Calculate | [Feature calculations](src/optcg/features/compute.py) | Recalculate 12 features from the combined match history. Each result counts from the next date onwards. |
 | 4. Store | [Hopsworks](src/optcg/features/store.py) | Write one row per match and verify it by reading it back. |
-| 5. Train | [Training pipeline](src/optcg/training/run.py) | Fit gradient-boosted trees and [compare models](src/optcg/training/evaluate.py) on the same validation matches. |
+| 5. Train | [Training pipeline](src/optcg/training/run.py) | Fit trees and [compare the new model, the saved version and Pair](src/optcg/training/promotion.py) on 12 weeks of matches. |
 | 6. Register | [W&B tracking](src/optcg/training/tracking.py) | Save scores and model versions. The selected version carries the alias `best`. |
 | 7. Predict | [Inference service](src/optcg/inference/service.py) | Calculate a new matchup, save the forecast with the model version and return the probability. |
 
@@ -60,8 +60,8 @@ On the [April–June validation matches](docs/MS3_TRAINING.md#verified-on-30-nov
 the full model had the lowest Brier score. It beat all three simple rules
 (50%, Leader and pair) and cleared the required 0.0025 improvement over the
 Leader rule. The [July–September test](docs/MS3_FINAL_TEST_REVIEW.md) came
-after selection. On weekly runs the full model must also beat the registered
-model by at least 0.0025 to replace it.
+after selection. The 0.0025 margin stays in the frozen MS3 benchmark.
+[Weekly selection](#weekly-training-and-replay) uses tournament comparisons instead.
 
 ## Run locally
 
@@ -142,10 +142,21 @@ Set `HOPSWORKS_API_KEY` and `WANDB_API_KEY` privately. The browser sends only
 two Leader IDs. Keep the keys on the server.
 
 ```sh
+uv run --locked python -m optcg.inference.labels
 uv run --locked --env-file .env uvicorn optcg.inference.api:app --host 127.0.0.1
 ```
 
-Open [the local page](http://127.0.0.1:8000/) and pick two Leaders.
+The first command prepares the optional name search once. The inference Docker
+image already includes it. It reads English Leader names and colours from a
+[pinned Punk Records catalogue](https://github.com/buhbbl/punk-records/tree/b093efc701d65e999e010bdbc0d69475ac740aeb/english)
+and caches the labels outside the repository. Only IDs with match history
+appear in the picker. A new card works by ID before the catalogue catches up.
+These labels never enter training or the prediction request.
+
+Open [the local page](http://127.0.0.1:8000/) and search by name or card ID.
+Check the colours and number for each card. Several versions can have the same name.
+The result shows both win chances, their previous meetings, the prediction time
+in UTC and the model version. Expand **How the estimate works** for the forecast ID.
 [Health](http://127.0.0.1:8000/health) shows the exact model version,
 load time and most recent match date. Here is the same request from a second terminal.
 
@@ -163,7 +174,9 @@ curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
    Each click uses a single checked copy. Refreshing never trains or promotes a model.
 2. For a new pair we rebuild the 12 inputs using the [training calculations](src/optcg/features/compute.py).
    Only results already collected and dated before today count. Recent means the
-   previous 28 days. The winner of the requested match is unknown.
+   previous 28 days. The winner of the requested match is unknown. When
+   `best` is Pair, the forecast uses the all-history `matchup_win_rate`
+   directly. The trees use all 12 inputs. We serve one estimate per request.
 3. The [API](src/optcg/inference/api.py) returns the first Leader’s win probability
    after saving the forecast ID, timestamp, inputs, cutoff, probability and model version to
    `data/inference/forecasts.sqlite3` locally. In Cloud Run, the runtime account
@@ -212,13 +225,49 @@ to this preview.
 The [training workflow](.github/workflows/training.yml) runs Thursdays at
 06:43 UTC. It uses GitHub secrets for Hopsworks and W&B. The
 [weekly split](src/optcg/training/rotation.py) leaves two days for late results.
-For a run on 17 December 2026, training ends on 30 November, validation covers
-1–7 December and testing covers 8–14 December. The dates advance seven days
-each week. Missing periods stop the job before registration.
+For the 7 January 2027 slot, the split is as follows.
+
+| Period | Match dates | Purpose |
+|---|---|---|
+| Training | Through 5 October 2026 | Fit new trees from scratch. |
+| Validation | 6 October–28 December (12 weeks) | Choose which version to serve. |
+| Test | 29 December–4 January (1 week) | Measure performance after the decision. |
+
+All three boundaries move seven days each Thursday. Empty periods stop the job.
+Each run can learn from one more week of older matches. Holding back 12 weeks
+trades some recency for a comparison across more tournaments. Successive
+validation windows share 11 weeks. Treat the scores as repeated checks.
+
+**How we choose.** In the [weekly decision](src/optcg/training/promotion.py),
+we compare the new 12-input model, the saved version and the Pair rule on
+the same matches. Lower Brier is better. We resample whole tournaments
+10,000 times, using the same draws for both sides of each comparison.
+We count a reliable win only when the entire 95% interval for the Brier
+improvement is above zero.
+
+- With fewer than 12 tournaments we keep the saved version. With no saved
+  version we start with Pair. The minimum is a project safeguard, one event
+  per week on average. It does not guarantee a precise estimate.
+- New trees must reliably beat Pair and the saved version, if one exists.
+  If they beat Pair alone, we keep the saved version.
+- If neither model reliably beats Pair, we prefer Pair for simplicity.
+  An existing Pair version can stay in place. If only the saved version
+  reliably beats Pair, we keep it.
+- The 50% rule, Leader rule and 10-input model remain comparison scores.
+  No test score enters the decision. A fitted version with unverified or
+  overlapping training dates cannot be compared for promotion.
+
+The [tracking code](src/optcg/training/tracking.py) logs the scores, intervals
+and decision in W&B. It registers the new trees as `candidate` and the Pair
+rule as `pair-candidate`, then verifies both and `best`. The forecast service
+reads `best`. A new training run can leave that version unchanged.
 
 In GitHub Actions, select **Matchup training** and choose a mode.
 
 - **prepare** checks the data without fitting a model.
+- **check-serving** compares the live app's history and version with fresh
+  reads from Hopsworks and W&B. It runs the selected method and Pair on
+  the same matchup. The check saves its forecast only on the temporary runner.
 - **check-next** checks the upcoming Thursday run on Tuesday, Wednesday or
   Thursday UTC, once the test week has ended. It reads the feature view,
   checks all three periods and makes one prediction with the saved `best`
@@ -229,6 +278,39 @@ In GitHub Actions, select **Matchup training** and choose a mode.
   July 2026 onwards, at least 32 days before the latest Tuesday cutoff.
   The [report](scripts/replay_report.py) groups weekly results by month and
   leaves the registry unchanged.
+
+### Compare one week with 12 weeks locally
+
+The [validation check](src/optcg/training/validation_check.py) runs separately
+from Thursday training. It never promotes a model or scores the test week.
+
+```sh
+uv run --locked python -m optcg.training.validation_check
+```
+
+The default rehearsal needs the verified private MS3 development CSV. It fits
+one model on matches before 7 April and compares it with the Pair rule on
+7 April–29 June and again on 23–29 June. The last week is part of both windows.
+A second model trains through 22 June and is evaluated only on the last week.
+The two fits show how much training data a longer validation period sets aside.
+
+Lower Brier scores are better. Within each period, subtract the model score
+from the Pair score. A positive difference favours the model. The
+[paired bootstrap](src/optcg/training/uncertainty.py) resamples whole tournaments
+10,000 times. Each match has equal weight. If the 95% interval includes zero,
+the observed lead could change sign with a different mix of tournaments.
+A few tournaments offer little evidence even if the interval excludes zero.
+
+For a read-only comparison using Hopsworks and W&B, run the following from
+the 7 January 2027 slot onwards. The check skips the following test week,
+blocks validation that overlaps the original MS3 test and verifies the saved
+trees were fitted on earlier dates. Pair has no fitted parameters. The
+`weekly_decision` field previews selection without changing W&B. Late results
+can change these numbers. Tournament dates alone cannot establish publication times.
+
+```sh
+uv run --locked --env-file .env python -m optcg.training.validation_check --live
+```
 
 ## Forecast monitoring
 
@@ -285,7 +367,7 @@ If Hopsworks reports an expired key (320014), renew the secret for the affected 
 
 After changing a workflow, start **Daily features** on the current main branch
 in daily mode. Confirm the saved row count in the job summary.
-If training reached W&B, check the registry aliases before retrying.
+If training reached W&B, check `best`, `candidate` and `pair-candidate` before retrying.
 Run **train** only if needed, with initial registration off. Retrying on a
 later Thursday uses the new week's dates.
 

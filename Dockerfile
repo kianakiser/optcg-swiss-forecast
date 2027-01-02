@@ -23,6 +23,8 @@ ENV HOME=/home/app
 
 # The web service runs one worker, with a single checked copy of the model.
 FROM runtime AS inference
+# Fetch card names once. Prediction requests only use the local lookup.
+RUN python -m optcg.inference.labels
 ENV PORT=8080 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 EXPOSE 8080
 CMD ["sh", "-c", "exec uvicorn optcg.inference.api:app --host 0.0.0.0 --port \"$PORT\" --no-access-log"]

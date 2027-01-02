@@ -5,36 +5,62 @@
 <title>Leader matchup · One Piece Card Game</title>
 <style>
   * { box-sizing: border-box }
-  body { margin: 0; border-top: 6px solid #0a605b; background: #fffaf0; color: #143443; font: 1rem/1.5 system-ui, sans-serif }
-  main { width: min(43rem, 92%); margin: clamp(1.5rem, 6vh, 4rem) auto }
-  header, .pair { display: flex; align-items: center; justify-content: space-between; gap: .75rem }
-  svg { width: 22%; max-width: 8rem; flex: none }
+  body { margin: 0; border-top: 5px solid #09625d; background: #fffaf0; color: #143443; font: 1rem/1.45 system-ui, sans-serif }
+  main { width: min(47rem, 92%); margin: clamp(1.25rem, 4vh, 3rem) auto }
+  header, .pair, .numbers, .meta { display: flex; align-items: center; justify-content: space-between; gap: 1rem }
+  header svg { width: 20%; max-width: 8rem; flex: none }
   small { font-weight: 750; color: #09625d; letter-spacing: .1em; text-transform: uppercase }
-  h1 { font: bold clamp(2rem, 6vw, 3.25rem)/1.1 Georgia, serif; margin: .3rem 0 }
-  form, section { margin: 1rem 0; border: 1px solid #bbcfca; background: #fffefa; border-radius: 1rem; padding: clamp(1rem, 4vw, 1.6rem) }
-  label, .side { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere }
-  input, button { border: 1px solid #719590; border-radius: .55rem; font: inherit; padding: .7rem; color: inherit; background: white }
-  input { width: 100%; display: block; margin-top: .35rem; font-weight: 500 }
+  h1 { font: bold clamp(2rem, 6vw, 3.15rem)/1.1 Georgia, serif; margin: .25rem 0 .4rem }
+  form, section { margin: 1.1rem 0; border: 1px solid #bbcfca; background: #fffefa; border-radius: 1rem; padding: clamp(1rem, 3vw, 1.45rem) }
+  .picker, .side { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere }
+  .picker { position: relative }
+  input, button { border: 1px solid #719590; border-radius: .55rem; font: inherit; padding: .68rem; color: inherit; background: white }
+  input { width: 100%; display: block; margin: .35rem 0; font-weight: 500; text-overflow: ellipsis }
   button { cursor: pointer; font-weight: 700; color: #075450; background: #f1f7f4 }
-  button:hover { filter: brightness(.94) }
+  button:enabled:hover { filter: brightness(.94) }
   button:disabled { cursor: wait; opacity: .65 }
   :focus-visible { outline: 3px solid #bc550f; outline-offset: 3px }
-  #swap { align-self: end }
-  #predict { width: 100%; color: white; background: #095e59; margin-top: 1.2rem }
+  [aria-invalid="true"] { border-color: #942f21 }
+  .card, #data, .meta, details, #meetings { font-size: .9rem; color: #385761; font-weight: 450 }
+  .card { display: block; min-height: 1.45em }
+  .choices { position: absolute; z-index: 2; width: 100%; background: #fff; border: 1px solid #719590; border-radius: .55rem; box-shadow: 0 6px 16px #14344320; max-height: min(17rem, 40vh); overflow: auto; overscroll-behavior: contain }
+  .choices div { padding: .55rem .75rem; border-bottom: 1px solid #dae6e2 }
+  [role="option"] { cursor: pointer }
+  [role="option"]:hover, [aria-selected="true"] { background: #e5f2ec }
+  [aria-selected="true"] { box-shadow: inset 4px 0 #09625d }
+  #predict { width: 100%; color: white; background: #095e59; margin-top: 1rem }
   section { background: #e5f2ec }
+  h2 { font-size: 1rem; margin: 0 0 .8rem; text-align: center }
+  .numbers { align-items: flex-end }
+  .picker input { padding-right: 2rem; background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%2309625d' stroke-width='2'/%3E%3C/svg%3E") right .65rem center / 1rem no-repeat }
   .side:last-child { text-align: right }
-  strong { display: block; font-size: clamp(1.7rem, 6vw, 2.8rem); font-variant-numeric: tabular-nums }
-  #bar { height: .8rem; border-radius: 1rem; background: #e7ae47; overflow: hidden; margin: .65rem 0 1rem }
+  strong { display: block; font-size: clamp(1.9rem, 6vw, 2.8rem); font-variant-numeric: tabular-nums; line-height: 1.2 }
+  #bar { height: .8rem; border-radius: 1rem; background: #e7ae47; overflow: hidden; margin: .75rem 0 }
   #first { height: 100%; background: #09625d }
-  p { margin: .7rem 0; overflow-wrap: anywhere }
-  #preview, #warnings:not(:empty), #refresh:not(:empty) { padding: .75rem 1rem; background: #ffedbd; border-left: 4px solid #b57617; font-weight: 650 }
+  p { margin: .55rem 0; overflow-wrap: anywhere }
+  #preview, #warnings:not(:empty), #refresh:not(:empty) { padding: .65rem .9rem; background: #ffedbd; border-left: 4px solid #b57617; font-weight: 600 }
   #error { color: #942f21; font-weight: 650 }
-  #data, #record { font-size: .9rem; color: #405d64 }
-  @media (max-width: 33rem) { form .pair { display: grid; gap: .5rem } #swap { justify-self: center; padding: .5rem 1rem } }
+  #context { font-weight: 600 }
+  .meta { flex-wrap: wrap; gap: .25rem; padding-top: .7rem; margin-top: .8rem; border-top: 1px solid #afccc2 }
+  summary { color: #09625d; font-weight: 650; cursor: pointer; width: fit-content }
+  details { margin: .65rem 0 }
+  #record { font-variant-numeric: tabular-nums }
+  #status.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  #status:empty, #error:empty, #refresh:empty, #warnings:empty { display: none }
+  @media (max-width: 38rem) {
+    form .pair { display: grid; grid-template-columns: minmax(0,1fr); gap: .55rem }
+    #swap { justify-self: center; padding: .55rem 1rem }
+    form, section { margin: .85rem 0 }
+    .side { font-size: .95rem }
+    header { position: relative; display: block }
+    header svg { position: absolute; top: 0; right: 0; width: min(19%,4.8rem) }
+    h1 { font-size: clamp(1.5rem, 7.45vw, 2.3rem) }
+    small { font-size: .72rem }
+  }
 </style>
 <main>
   <header>
-    <div><small>One Piece Card Game</small><h1>Leader matchup</h1>Estimate each Leader’s chance of winning a Swiss match. Draws are excluded.</div>
+    <div><small>One Piece Card Game</small><h1>Leader matchup</h1>Search by name or card ID. Win chances cover Swiss matches without draws.</div>
     <svg viewBox="0 0 136 96" aria-hidden="true" fill="none" stroke="#143443" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
       <circle cx="85" cy="39" r="35" fill="#f3ce78" stroke="none"/>
       <path d="M53 57V21L21 62Z" fill="#fffefa"/><path d="M61 54V15L100 62Z" fill="#16837a"/>
@@ -46,30 +72,152 @@
   <p id="refresh" role="status"></p>
   <form>
     <div class="pair">
-      <label>Leader 1<input id="a" list="leaders" required autocomplete="off" spellcheck="false" disabled></label>
+      <div class="picker">
+        <label for="a">Your Leader</label>
+        <input id="a" role="combobox" aria-controls="list-a" aria-expanded="false" aria-autocomplete="list" aria-describedby="card-a" placeholder="Search name or card ID" autocomplete="off" spellcheck="false" required disabled>
+        <div class="choices" id="list-a" role="listbox" aria-label="Your Leader" hidden></div>
+        <span class="card" id="card-a"></span>
+      </div>
       <button type="button" id="swap" disabled>⇄ Swap</button>
-      <label>Leader 2<input id="b" list="leaders" required autocomplete="off" spellcheck="false" disabled></label>
+      <div class="picker">
+        <label for="b">Opponent’s Leader</label>
+        <input id="b" role="combobox" aria-controls="list-b" aria-expanded="false" aria-autocomplete="list" aria-describedby="card-b" placeholder="Search name or card ID" autocomplete="off" spellcheck="false" required disabled>
+        <div class="choices" id="list-b" role="listbox" aria-label="Opponent’s Leader" hidden></div>
+        <span class="card" id="card-b"></span>
+      </div>
     </div>
-    <datalist id="leaders"></datalist>
     <button id="predict" disabled>Predict matchup</button>
   </form>
   <p id="status" role="status">Loading Leaders…</p><p id="error" role="alert"></p>
-  <section id="result" aria-label="Win probabilities" hidden>
-    <div class="pair">
-      <div class="side"><span id="name1"></span><strong id="p1"></strong></div>
-      <div class="side"><span id="name2"></span><strong id="p2"></strong></div>
+  <section id="result" aria-labelledby="outcome" hidden>
+    <h2 id="outcome">Estimated chance of winning</h2>
+    <div class="numbers">
+      <div class="side"><span id="name1"></span><span class="card" id="id1"></span><strong id="p1"></strong></div>
+      <div class="side"><span id="name2"></span><span class="card" id="id2"></span><strong id="p2"></strong></div>
     </div>
     <div id="bar" aria-hidden="true"><div id="first"></div></div>
-    <div id="meetings"></div><p id="warnings"></p>
-    <p id="record"></p>
+    <p id="meetings"></p>
+    <p id="context"></p><p id="warnings"></p>
+    <div class="meta"><span id="time"></span><span id="model"></span></div>
   </section>
   <p id="data"></p>
+  <details id="details" hidden>
+    <summary>How the estimate works</summary>
+    <p>We use Swiss rounds from individual Standard tournaments with at least 32 players. We leave out draws and knockout rounds.</p>
+    <p id="method"></p>
+    <p>Player identities and other cards in the decks are excluded.</p>
+    <p id="checked"></p>
+    <p id="record"></p>
+    <p>Card names and colours from Punk Records.</p>
+  </details>
 </main>
 <script>
   const el = id => document.getElementById(id)
   const form = document.querySelector('form'), a = el('a'), b = el('b')
   let revision = 0, checking = false, predicting = false, replay = false
   let leaderRevision = null, resultRevision = null
+  let cards = new Map(), historyWarnings = []
+  const dateLabel = value => new Date(value).toLocaleDateString('en-GB', {dateStyle:'medium', timeZone:'UTC'})
+  const timestamp = value => new Date(value).toLocaleString('en-GB', {dateStyle:'medium', timeStyle:'medium', timeZone:'UTC'}) + ' UTC'
+  const shortVersion = data => data.model_version.split('/').pop()
+  const versionLabel = data => (data.model_kind === 'pair' ? 'Pair rule · ' : 'Model ') + shortVersion(data)
+  const normalized = text => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+  function describe(id) {
+    const card = cards.get(id)
+    return card?.colors ? id + ' · ' + card.colors : id
+  }
+  function setCard(input, id) {
+    input.dataset.card = id || ''
+    input.value = cards.get(id)?.name || id || ''
+    el('card-' + input.id).textContent = id ? describe(id) : ''
+    input.removeAttribute('aria-invalid')
+  }
+  function selected(input) {
+    const id = input.dataset.card || input.value.trim().toUpperCase()
+    return cards.has(id) ? id : null
+  }
+
+  // Names can repeat. Only a selected printing or an exact ID identifies a card.
+  function setupPicker(input) {
+    const list = el('list-' + input.id)
+    let active = -1
+    function close() {
+      list.hidden = true
+      input.setAttribute('aria-expanded', 'false')
+      input.removeAttribute('aria-activedescendant')
+      active = -1
+    }
+    function choose(id) {
+      clearResult()
+      setCard(input, id)
+      close()
+      input.blur()
+    }
+    function show() {
+      close()
+      const query = input.dataset.card ? '' : normalized(input.value)
+      const choices = []
+      for (const [id, card] of cards) {
+        if (![id, card.name, card.colors].some(value => normalized(value).includes(query))) continue
+        const option = document.createElement('div')
+        option.id = input.id + '-' + id
+        option.setAttribute('role', 'option')
+        option.dataset.card = id
+        option.textContent = card.name || id
+        if (card.name) {
+          const desc = document.createElement('span')
+          desc.className = 'card'
+          desc.textContent = describe(id)
+          option.append(desc)
+        }
+        option.onclick = () => choose(id)
+        choices.push(option)
+      }
+      list.replaceChildren(...choices)
+      if (!choices.length) {
+        el('card-' + input.id).textContent = 'No matches. Try another name or card ID.'
+        return
+      }
+      list.hidden = false
+      list.scrollTop = 0
+      input.setAttribute('aria-expanded', 'true')
+    }
+    list.onmousedown = event => event.preventDefault()
+    input.onclick = () => {
+      if (input.dataset.card) input.select()
+      show()
+    }
+    input.onfocus = () => input.select()
+    input.oninput = () => {
+      delete input.dataset.card
+      input.removeAttribute('aria-invalid')
+      const id = selected(input)
+      el('card-' + input.id).textContent = id ? cards.get(id).name || id : ''
+      show()
+    }
+    input.onblur = close
+    input.onkeydown = event => {
+      if (event.key === 'Escape') { close(); return }
+      if (event.key === 'Enter' && !list.hidden && (active >= 0 || list.children.length === 1)) {
+        event.preventDefault()
+        choose(list.children[Math.max(0, active)].dataset.card)
+        return
+      }
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return
+      event.preventDefault()
+      if (list.hidden) show()
+      if (!list.children.length) return
+      list.children[active]?.removeAttribute('aria-selected')
+      const last = list.children.length - 1
+      active = event.key === 'ArrowDown' ? Math.min(last, active + 1) : active <= 0 ? last : active - 1
+      const option = list.children[active]
+      option.setAttribute('aria-selected', 'true')
+      input.setAttribute('aria-activedescendant', option.id)
+      option.scrollIntoView({block:'nearest'})
+    }
+  }
+  setupPicker(a)
+  setupPicker(b)
   async function request(path, options) {
     let response, data
     try {
@@ -80,10 +228,23 @@
     return data
   }
   function metadata(data) {
-    const checked = new Date(data.loaded_at).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})
-    if (el('refresh').textContent !== (data.refresh_error || '')) el('refresh').textContent = data.refresh_error || ''
-    el('data').textContent = `Results dated before ${data.as_of} UTC · Latest match ${data.latest_match_date} · Model ${data.model_version.split('/').pop()}`
-      + (data.mode === 'live' ? ` · Last successful check ${checked}` : '')
+    if (!data.forecast_id) historyWarnings = data.warnings
+    const stale = data.mode === 'live' ? historyWarnings : []
+    const warning = [data.refresh_error, ...stale].filter(Boolean).join(' ')
+    if (el('refresh').textContent !== warning) el('refresh').textContent = warning
+    const source = data.mode === 'live' ? 'Limitless via Hopsworks' : 'Limitless · Saved MS3 history'
+    el('data').textContent = source + ' · Latest match ' + dateLabel(data.latest_match_date)
+      + ' · Results before ' + dateLabel(data.as_of) + ' UTC'
+    const methods = {
+      pair: 'The Pair rule starts with how often your Leader wins and how often the opponent loses. After at least five meetings it also counts their direct results. All earlier matches count. The 28-day number is for context only.',
+      gradient_boosting: 'The trained model uses each Leader’s record and their results against each other. It looks at all earlier matches and the previous 28 days.',
+      leader: 'The Leader rule averages your Leader’s win rate and the opponent’s loss rate across all earlier matches.',
+      constant: 'The baseline gives each Leader a 50% chance.'
+    }
+    el('method').textContent = methods[data.model_kind] || ''
+    el('checked').textContent = data.history_size.toLocaleString('en-GB') + ' matches · ' + versionLabel(data)
+      + (data.mode === 'live' ? ' · Last checked ' + timestamp(data.loaded_at) : '')
+    el('details').hidden = false
   }
   async function refresh() {
     if (replay || checking || predicting || document.hidden) return
@@ -100,10 +261,17 @@
         if (info.revision !== options.revision) throw Error('The match data is changing.')
         const {leaders} = options
         if (!leaders.length) throw Error('No Leaders are available.')
-        el('leaders').replaceChildren(...leaders.map(id => new Option(id, id)))
+        // Only the history determines which IDs players can use.
+        cards = new Map(leaders.map(id => [id, options.cards?.[id] || {name:'', colors:''}]))
         if (leaderRevision === null) {
-          a.value = leaders.includes('OP16-080') ? 'OP16-080' : leaders[0]
-          b.value = leaders.includes('OP12-061') ? 'OP12-061' : leaders.find(id => id !== a.value) || a.value
+          const first = cards.has('OP16-080') ? 'OP16-080' : leaders[0]
+          setCard(a, first)
+          setCard(b, first !== 'OP12-061' && cards.has('OP12-061') ? 'OP12-061' : leaders.find(id => id !== first) || first)
+        } else {
+          for (const input of [a,b]) {
+            if (input.dataset.card) setCard(input, selected(input))
+            if (document.activeElement === input) input.blur()
+          }
         }
         leaderRevision = info.revision
       }
@@ -122,6 +290,8 @@
       if (current !== revision) return
       clearResult()
       for (const control of form.elements) control.disabled = true
+      el('details').hidden = true
+      el('preview').hidden = true
       el('data').textContent = el('refresh').textContent = ''
       el('error').textContent = `${error.message} Checking again automatically.`
     } finally { checking = false }
@@ -131,38 +301,71 @@
     resultRevision = null
     predicting = false
     el('result').hidden = true
-    el('status').removeAttribute('aria-label')
+    el('record').textContent = ''
+    el('status').classList.remove('spoken')
     el('status').textContent = el('error').textContent = ''
     el('predict').disabled = false
   }
   form.oninput = clearResult
-  el('swap').onclick = () => { [a.value, b.value] = [b.value, a.value]; clearResult() }
+  el('swap').onclick = () => {
+    clearResult()
+    const first = selected(a), second = selected(b)
+    if (!first || !second) return promptChoice(!first ? a : b)
+    setCard(a, second)
+    setCard(b, first)
+  }
+  function promptChoice(input) {
+    input.setAttribute('aria-invalid', 'true')
+    const side = input === a ? 'your Leader' : 'your opponent’s Leader'
+    el('error').textContent = 'Choose a specific card for ' + side + ' from the list, or enter its ID.'
+    input.focus()
+  }
   form.onsubmit = async event => {
     event.preventDefault()
     if (predicting || a.disabled) return
     clearResult()
+    for (const input of [a,b]) {
+      const id = selected(input)
+      if (!id) return promptChoice(input)
+      setCard(input, id)
+      input.blur()
+    }
     predicting = true
     const current = revision
     el('predict').disabled = true
     el('status').textContent = 'Calculating…'
     try {
       const data = await request('/predict', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({leader_1: a.value.trim().toUpperCase(), leader_2: b.value.trim().toUpperCase()})})
+        body: JSON.stringify({leader_1: selected(a), leader_2: selected(b)})})
       if (current !== revision) return
       resultRevision = data.revision
       metadata(data)
       const percent = Math.round(data.probability * 1000) / 10
-      el('name1').textContent = data.leader_1
-      el('name2').textContent = data.leader_2
+      el('name1').textContent = cards.get(data.leader_1)?.name || data.leader_1
+      el('name2').textContent = cards.get(data.leader_2)?.name || data.leader_2
+      el('id1').textContent = cards.get(data.leader_1)?.name ? data.leader_1 : ''
+      el('id2').textContent = cards.get(data.leader_2)?.name ? data.leader_2 : ''
       el('p1').textContent = percent.toFixed(1) + '%'
       el('p2').textContent = (100 - percent).toFixed(1) + '%'
       el('first').style.width = percent + '%'
-      el('meetings').textContent = `Direct matches · ${data.direct_matches} total · ${data.recent_direct_matches} in the previous 28 days`
-      el('warnings').textContent = data.warnings.filter(w => !w.startsWith('Historical demonstration')).join(' ')
-      el('record').textContent = `Forecast ID · ${data.forecast_id}`
+      const count = data.direct_matches, recent = data.recent_direct_matches
+      el('meetings').textContent = count + (count === 1 ? ' direct match' : ' direct matches')
+        + ' in total · ' + recent + ' in the previous 28 days'
+      const mirror = data.leader_1 === data.leader_2
+      const notes = data.warnings.filter(w => !historyWarnings.includes(w))
+      el('context').textContent = mirror ? 'Both players chose the same Leader, so each side gets 50%.'
+        : !count && data.model_kind === 'pair' ? 'No direct matches yet. The Pair rule averages your Leader’s win rate and the opponent’s loss rate.'
+        : !count ? 'These Leaders have never met in the data. The estimate uses their results against other Leaders.'
+        : !recent && !notes.length ? 'All recorded meetings were before the last 28 days. Older matches still count.'
+        : ''
+      el('warnings').textContent = mirror || !count ? '' : notes.join(' ')
+      el('time').textContent = 'Predicted ' + timestamp(data.predicted_at)
+      el('model').textContent = versionLabel(data)
+      el('record').textContent = 'Forecast ID · ' + data.forecast_id
       el('result').hidden = false
-      el('status').textContent = 'Estimated chance of winning'
-      el('status').setAttribute('aria-label', `${data.leader_1} ${el('p1').textContent}, ${data.leader_2} ${el('p2').textContent}`)
+      el('status').textContent = 'Your Leader ' + el('p1').textContent + ', opponent ' + el('p2').textContent
+      el('status').classList.add('spoken')
+      el('result').scrollIntoView({block:'nearest'})
     } catch (error) {
       if (current !== revision) return
       el('status').textContent = ''

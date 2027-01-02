@@ -66,7 +66,7 @@ def main():
     games = sum(int(r["matches"]) for r in rows)
     if games != sum(int(r["matches"]) for r in detail):
         raise ValueError("Calendar totals must cover the same matches as the weekly scores")
-    title = f"Weekly retraining · {rows[0]['test_start']} to {rows[-1]['test_end']}"
+    title = f"Weekly retraining · 12-week validation · {rows[0]['test_start']} to {rows[-1]['test_end']}"
     with wandb.init(entity=ENTITY, project=PROJECT, job_type="replay", name=title,
                     config=source, settings=wandb.Settings(disable_git=True, save_code=False)) as run:
         blocks = [wr.P("Lower Brier scores mean better probability estimates. Compare methods on the same games."),
@@ -95,7 +95,7 @@ def main():
             wins += gain > 0
             run.log({f"weekly/{name}": float(row[name]) for name in (*METHODS, "matches", "events")}
                     | {"weekly/period": i, "weekly/gain": gain})
-            decision = "Replace" if row["decision"] == "replace_incumbent" else "Keep"
+            decision = {"boosted": "Use new trees", "pair": "Use Pair", "incumbent": "Keep"}[row["chosen_model"]]
             periods.append([i, row["test_start"] + " to " + row["test_end"], row["matches"],
                             *(f"{float(row[k]):.6f}" for k in ("leader", "pair", "fixed", "boosted")),
                             f"{gain:+.6f}", decision])
@@ -103,8 +103,9 @@ def main():
         blocks += [wr.H2("4 · Did the new model beat the original each week?"),
                    wr.P(f"The candidate beat the original in {wins} of {len(rows)} test weeks. "
                         "Positive gain means the candidate had lower error. I included every week in the range. "
-                        f"Validation led to {changes} replacements. Keep or replace refers to the current model "
-                        "in the replay. I made that decision before scoring the test games."),
+                        f"Validation led to {changes} replacements. I compared the new trees, Pair and the saved version "
+                        "in the replay before scoring the test games. I resampled the validation tournaments "
+                        "10,000 times. The table of all scores includes the 95% intervals and decision reasons."),
                    wr.PanelGrid(runsets=[wr.Runset(entity=ENTITY, project=PROJECT, query=title)],
                                 panels=[wr.LinePlot(title="Gain over original · higher is better",
                                                    x="weekly/period", y=["weekly/gain"]),
@@ -115,7 +116,7 @@ def main():
         run.log({"periods": wandb.Table(columns=list(rows[0]), data=[list(r.values()) for r in rows])})
         print("Replay run:", run.url)
         blocks += [wr.P("Weeks run Tuesday to Monday. The first week starts at the requested date. "
-                        "For each test week I used the previous week for validation and all eligible earlier "
+                        "For each test week I used the previous 12 weeks for validation and all eligible earlier "
                         "matches for training."),
                    wr.P("This replay can overlap the original July–September test. We cannot verify exactly "
                         "when each result became public. The replay leaves the model registry unchanged."),

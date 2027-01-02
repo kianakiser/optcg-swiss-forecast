@@ -218,7 +218,12 @@ def predict(snapshot: Snapshot, leader_1: str, leader_2: str, path: Path) -> For
                       recent_direct_matches=features["matchup_recent_matches"])
     if leader_1 == leader_2:
         result.warnings.append("Identical Leaders always get 50%.")
-    elif result.direct_matches < MIN_PAIR_MATCHES:
+    elif result.direct_matches < MIN_PAIR_MATCHES and result.model_kind == "pair":
+        result.warnings.append(
+            f"Fewer than {MIN_PAIR_MATCHES} direct matches. The Pair rule uses the average "
+            "of Leader 1’s win rate and Leader 2’s loss rate."
+        )
+    elif result.direct_matches < MIN_PAIR_MATCHES and result.model_kind == "gradient_boosting":
         result.warnings.append("Few direct matches. The pair rate uses both Leaders’ overall records.")
     save_forecast(path, result, features, snapshot.source, (perf_counter() - started) * 1000)
     return result

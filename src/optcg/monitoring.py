@@ -8,7 +8,7 @@ from optcg.training.data import validate_frame
 from optcg.training.evaluate import score_models
 from optcg.training.final_test import MODEL_ARTIFACT
 from optcg.training.model import MatchupModel
-from optcg.training.rotation import read_protocol, weekly_protocol
+from optcg.training.rotation import VALIDATION_WEEKS, read_protocol, weekly_protocol
 
 
 WEEK = timedelta(days=7)
@@ -20,13 +20,18 @@ def first_score_date(version: str, protocol: dict) -> date | None:
     base = read_protocol()
     if version == MODEL_ARTIFACT:
         return date.fromisoformat(base["final_test_end_exclusive"])
-    if protocol.get("rotation") != "weekly":
+    if not isinstance(protocol, dict) or protocol.get("rotation") != "weekly":
+        return None
+    # Earlier weekly producers used one validation week and omitted this field.
+    # Check the saved split against its own schedule, even after the change to 12.
+    weeks = protocol.get("validation_weeks", 1)
+    if type(weeks) is not int:
         return None
     try:
         end = date.fromisoformat(protocol["final_test_end_exclusive"])
-    except (KeyError, ValueError, TypeError):
+        expected = weekly_protocol(base, end + timedelta(days=2), validation_weeks=weeks)
+    except (KeyError, ValueError, TypeError, OverflowError):
         return None
-    expected = weekly_protocol(base, end + timedelta(days=2))
     dates = ("train_before", "validation_before", "final_test_start", "final_test_end_exclusive")
     if any(protocol.get(key) != expected[key] for key in dates):
         return None
@@ -69,10 +74,16 @@ def weekly_results(frame: pd.DataFrame, model: MatchupModel, eligible: date | No
             item["shift"] = biggest_change(pd.concat(prior), rows)
         if (rows.leader_1 != rows.leader_2).any():
             methods = {"leader": MatchupModel("leader"), "pair": MatchupModel("pair")}
-            if eligible is not None and start >= eligible:
-                methods["model"] = model
+            # A selected rule is also a baseline. Score it once, and only mark
+            # it as selected in weeks outside its training and validation data.
+            selected = eligible is not None and start >= eligible
+            key = model.kind if model.kind in methods else "model"
+            if selected:
+                methods[key] = model
             scores, _, _ = score_models(methods, rows)
             item.update({name: values["brier"] for name, values in scores.items()})
+            if selected and key != "model":
+                item["model"] = item[key]
         results.append(item)
     return results
 

@@ -9,8 +9,9 @@ import pandas as pd
 
 from optcg.features.store import KEYS, connect
 from optcg.training.data import read_feature_view
-from optcg.training.evaluate import evaluate, select_model
+from optcg.training.evaluate import evaluate
 from optcg.training.model import fit_model
+from optcg.training.promotion import select_weekly
 from optcg.training.rotation import partitions, read_protocol, test_scores, weekly_protocol
 
 
@@ -38,8 +39,9 @@ def replay(frame, base, start, end, monthly_detail=None):
             raise ValueError("Validation must follow the reference model’s training period")
         train, validation, test = partitions(frame, protocol)
         test = test.loc[test.date >= start.isoformat()]
-        methods, metrics, _, _ = evaluate(train, validation, current)
-        chosen, decision = select_model(metrics, protocol["practical_gain_over_leader"])
+        methods, metrics, _, by_event = evaluate(train, validation, current)
+        result = select_weekly(by_event, current.kind)
+        chosen, decision = result["chosen_model"], result["selection"]
         current = methods[chosen]
         scores = test_scores({**methods, "fixed": fixed}, chosen, test)
         if monthly_detail is not None:
@@ -55,7 +57,10 @@ def replay(frame, base, start, end, monthly_detail=None):
                "training_matches": len(train), "validation_matches": len(validation),
                "validation_events": validation.tournament_id.nunique(),
                "events": test.tournament_id.nunique(), "matches": len(test), "decision": decision,
+               "chosen_model": chosen, "selected_kind": current.kind, "selection_reason": result["selection_reason"],
                "validation_gain": metrics["incumbent"]["brier"] - metrics["boosted"]["brier"],
+               **{f"{name}_{bound}": interval[bound] for name, interval in result["uncertainty"].items()
+                  for bound in ("lower", "upper")},
                **{name: metric["brier"] for name, metric in scores.items()}}
         rows.append(row)
         print(cadence, row["test_start"], len(test), decision, flush=True)

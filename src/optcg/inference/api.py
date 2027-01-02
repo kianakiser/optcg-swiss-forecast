@@ -13,9 +13,12 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from optcg.inference.labels import read_labels
 from optcg.inference.replay import load_replay
 from optcg.inference.service import Forecast, SnapshotInfo, StartupError, UnknownLeader, load_snapshot, predict
 
+
+CARD_LABELS = read_labels()
 
 LeaderID = Annotated[str, StringConstraints(strip_whitespace=True, max_length=32,
                                            pattern=r"^[A-Z0-9]+-[0-9]+$")]
@@ -122,8 +125,10 @@ def create_app(loader=load_snapshot, log_path=Path("data/inference/forecasts.sql
 
     @app.get("/leaders")
     def leaders(snapshot=Depends(ready)):
-        return {"leaders": sorted(snapshot.history.games), "revision": snapshot.info.revision,
-                "loaded_at": snapshot.info.loaded_at}
+        ids = sorted(snapshot.history.games)
+        return {"leaders": ids, "revision": snapshot.info.revision,
+                "loaded_at": snapshot.info.loaded_at,
+                "cards": {key: CARD_LABELS[key] for key in ids if key in CARD_LABELS}}
 
     @app.post("/predict")
     def forecast(pair: Matchup, snapshot=Depends(ready)) -> Forecast:

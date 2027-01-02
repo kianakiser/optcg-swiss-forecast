@@ -32,5 +32,6 @@ jobs:
           import google.auth, hopsworks
           import optcg.inference.api as api
           assert Path(api.__file__).with_name("index.html").is_file()
+          assert api.CARD_LABELS, "The inference image has no Leader labels"
           assert not Path(".env").exists()
           PY

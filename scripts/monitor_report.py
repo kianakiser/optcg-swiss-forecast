@@ -12,24 +12,11 @@ import wandb
 from optcg.features.store import connect
 from optcg.monitoring import first_score_date, warnings_for, weekly_results
 from optcg.training.data import VIEW_NAME, VIEW_VERSION
-from optcg.training.final_test import MODEL_ARTIFACT
-from optcg.training.tracking import ENTITY, PROJECT, read_incumbent
-
-
-def producer_protocol(version):
-    if version == MODEL_ARTIFACT:
-        return {}  # The frozen MS3 dates are recorded in the repository.
-    artifact = wandb.Api().artifact(version, type="model")
-    if artifact.source_qualified_name != version:
-        raise ValueError("Expected the exact source version of the selected model")
-    producer = artifact.logged_by()
-    if producer and producer.job_type == "train":
-        return producer.config.get("protocol", {})
-    return {}
+from optcg.training.tracking import ENTITY, PROJECT, producer_protocol, read_incumbent
 
 
 def score_table(rows):
-    lines = ["| Week | Dates | Tournaments | Matches | Model | Pair | Leader | Largest share change |",
+    lines = ["| Week | Dates | Tournaments | Matches | Selected | Pair | Leader | Largest share change |",
              "|---|---|---|---|---|---|---|---|"]
     for number, row in enumerate(rows, 1):
         shift = row.get("shift")
@@ -91,25 +78,31 @@ def save_metrics(title, config, history, warnings):
     raise RuntimeError("Could not verify the weekly values in W&B")
 
 
-def publish(rows, version, notes, warnings):
+def brier_series(history, kind):
+    """Avoid drawing the selected rule twice or making a line from a single point."""
+    names = ["pair", "leader"]
+    if kind not in names:
+        names.insert(0, "model")
+    return [f"brier/{name}" for name in names
+            if sum(f"brier/{name}" in point for point in history) >= 2]
+
+
+def publish(rows, version, kind, notes, warnings):
     import wandb_workspaces.reports.v2 as wr
 
     title = f"Matchup monitoring through {rows[-1]['end']}"
     history = list(points(rows))
-    config = {"model_version": version, "weeks": [row["start"] for row in rows],
+    config = {"model_version": version, "model_kind": kind, "weeks": [row["start"] for row in rows],
               "feature_view": VIEW_NAME, "feature_view_version": VIEW_VERSION}
     run = save_metrics(title, config, history, warnings)
     print(f"Verified {len(history)} weeks in W&B.")
     print(f"Monitoring run {run.url}")
 
     panels = [wr.LinePlot(title="Tournament matches per week", x="week", y=["matches"])]
-    def available(key):
-        return sum(key in point for point in history) >= 2
-
-    scores = [k for k in ("brier/model", "brier/pair", "brier/leader") if available(k)]
+    scores = brier_series(history, kind)
     if scores:
         panels.insert(0, wr.LinePlot(title="Brier score - lower is better", x="week", y=scores))
-    if available("largest_change_pp"):
+    if sum("largest_change_pp" in point for point in history) >= 2:
         panels.append(wr.LinePlot(title="Largest change in Leader share - percentage points",
                                   x="week", y=["largest_change_pp"]))
     blocks = [wr.P(text) for text in notes + warnings]
@@ -135,19 +128,25 @@ def main():
     frame = view.query.read(dataframe_type="pandas")
     with TemporaryDirectory() as directory:
         model, version = read_incumbent(Path(directory), initial=False)
-    eligible = first_score_date(version, producer_protocol(version))
+    eligible = first_score_date(version, producer_protocol(wandb.Api(), version))
     rows = weekly_results(frame, model, eligible, today)
     warnings = warnings_for(rows)
     live = os.getenv("SERVED_VERSION")
     if live and live != version:
         warnings.append("The site and W&B best differ. Recheck after the next refresh.")
+    selected = {"pair": "Pair rule", "leader": "Leader rule", "gradient_boosting": "boosted trees",
+                "constant": "50% rule"}[model.kind]
     notes = [
-        f"Selected model {version}. Lower Brier scores mean more accurate probabilities.",
-        "Each row compares the same completed matches using today's selected version and two rules. "
-        "This is a historical check. Website requests have no known winner.",
+        f"The selected version in W&B uses the {selected} ({version}). "
+        "Lower Brier scores mean more accurate probabilities.",
+        "Each row scores completed tournament matches. The Selected column starts with the first "
+        "verified test week for the current version. Website requests have no known winner.",
         "Each Leader's share counts both sides of each match. The change is in percentage points "
         "against the previous four weeks. A dash means the comparison is unavailable.",
     ]
+    if model.kind in ("pair", "leader"):
+        notes.insert(1, f"The {selected} is also a baseline. The chart shows its score once. "
+                     f"On eligible weeks the Selected and {model.kind.title()} columns match.")
     if shift := rows[-1].get("shift"):
         notes.append(f"The biggest change this week was {shift['leader']}, from "
                      f"{shift['before_pct']:.2f}% to {shift['now_pct']:.2f}%.")
@@ -159,7 +158,7 @@ def main():
     if destination:
         with open(destination, "a", encoding="utf-8") as file:
             print(summary, file=file)
-    url = publish(rows, version, notes, warnings)
+    url = publish(rows, version, model.kind, notes, warnings)
     if destination:
         with open(destination, "a", encoding="utf-8") as file:
             print(f"\n[Open the W&B charts]({url})", file=file)
